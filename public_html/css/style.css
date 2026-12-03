@@ -2051,10 +2051,12 @@ input.sw:disabled { cursor: default; opacity: .75; }
 .ac-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 20px; }
 .ac-bar label { font-weight: 800; color: var(--navy); display: flex; align-items: center; gap: 8px; }
 .ac-bar .hint { margin: 0; }
-.ac-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; max-width: 700px; }
-@media (min-width: 620px) { .ac-grid { grid-template-columns: repeat(6, 1fr); } }
+/* minmax(0, …), защото 1fr не се смалява под съдържанието и на тесен телефон календарът излизаше встрани */
+.ac-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; max-width: 700px; }
+@media (min-width: 620px) { .ac-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* min-width: 0 – бутон с aspect-ratio иначе не слиза под съдържанието си и четирите колони не се побират */
 .ac-day { position: relative; aspect-ratio: 1; border: 2px solid var(--line); border-radius: var(--radius-sm); background: #fff;
-  display: grid; place-items: center; cursor: pointer; font-family: inherit; color: var(--navy); padding: 0;
+  display: grid; place-items: center; cursor: pointer; font-family: inherit; color: var(--navy); padding: 0; min-width: 0;
   box-shadow: var(--shadow-sm); transition: transform .1s; }
 .ac-day:hover { transform: translateY(-2px); border-color: var(--sky); }
 .ac-num { font-size: 1.7rem; font-weight: 900; color: var(--d, var(--navy)); }
