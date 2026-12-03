@@ -67,20 +67,17 @@ function reply(array $data, int $code = 200): void {
 }
 /* Една обща парола за двамата. Докато не е зададена, се влиза с админската парола на сайта,
    за да има откъде да се зададе. Сесията умира, щом паролата се смени. */
+/* Една обща парола за двамата и нищо друго. Пази се само отпечатъкът ѝ, в базата на
+   сървъра – никога в кода, защото хранилището е публично. */
 function chat_pass(): string { return (string)setting('chat_pass_hash', ''); }
-function chat_owner(): string { return (string)setting('admin_hash', ''); }
-/* Влиза се с общата парола ИЛИ с админската парола на сайта. Второто е резервният вход:
-   без него печатна грешка в общата парола заключва канала завинаги. */
 function chat_login_ok(string $pw): bool {
-    $p = chat_pass(); $o = chat_owner();
-    if ($p !== '' && password_verify($pw, $p)) return true;
-    return $o !== '' && password_verify($pw, $o);
+    $p = chat_pass();
+    return $p !== '' && password_verify($pw, $p);
 }
-/* Подписът пада, щом някоя от двете пароли се смени – тогава всички сесии излизат. */
-function chat_sig(): string { return hash('sha256', chat_pass() . '|' . chat_owner()); }
+/* Подписът пада при смяна на паролата – тогава всички сесии излизат. */
+function chat_sig(): string { return hash('sha256', chat_pass()); }
 function chat_authed(): bool {
-    return (chat_pass() !== '' || chat_owner() !== '')
-        && hash_equals((string)($_SESSION['sig'] ?? ''), chat_sig());
+    return chat_pass() !== '' && hash_equals((string)($_SESSION['sig'] ?? ''), chat_sig());
 }
 /* След паролата всеки казва кой от двамата е – иначе съобщенията не могат да се подредят. */
 function chat_role(): ?string {
@@ -159,13 +156,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $action = (string)($_POST['action'] ?? '');
 
+    /* Първо отваряне: няма парола, значи този, който е отворил, я задава. Работи само веднъж. */
+    if ($action === 'firstpass') {
+        if (chat_pass() !== '') reply(['ok' => false, 'msg' => 'Парола вече е зададена.'], 409);
+        if (too_many('chat_first', 5, 900)) reply(['ok' => false, 'msg' => 'Твърде много опити. Изчакайте 15 минути.'], 429);
+        note_attempt('chat_first');
+        $p = (string)($_POST['password'] ?? '');
+        if (mb_strlen($p) < 8) reply(['ok' => false, 'msg' => 'Паролата трябва да е поне 8 знака.'], 400);
+        if ($p !== (string)($_POST['password2'] ?? '')) reply(['ok' => false, 'msg' => 'Двете полета не съвпадат.'], 400);
+        set_setting('chat_pass_hash', password_hash($p, PASSWORD_DEFAULT));
+        set_setting('chat_guest_hash', '');
+        session_regenerate_id(true);
+        $_SESSION['sig'] = chat_sig();
+        $_SESSION['csrf'] = bin2hex(random_bytes(16));
+        reply(['ok' => true]);
+    }
+
     if ($action === 'login') {
         if (too_many('chat_login', 8, 900)) reply(['ok' => false, 'msg' => 'Твърде много опити. Изчакайте 15 минути.'], 429);
         if (!chat_login_ok((string)($_POST['password'] ?? ''))) {
             note_attempt('chat_login');
-            reply(['ok' => false, 'msg' => chat_pass() === ''
-                ? 'Грешна парола. Обща парола още не е зададена – влезте с админската парола на сайта.'
-                : 'Грешна парола.'], 401);
+            reply(['ok' => false, 'msg' => 'Грешна парола.'], 401);
         }
         session_regenerate_id(true);
         $_SESSION['sig'] = chat_sig();
@@ -499,13 +510,22 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 </style>
 </head>
 <body>
-<?php if (!$authed): ?>
+<?php if (!$ownPass): ?>
+  <div class="cover">
+    <form class="card" id="first">
+      <h1>Задайте паролата</h1>
+      <p>Каналът е нов и още няма парола. Изберете една обща парола за двама ви и я кажете лично на другия.</p>
+      <input type="password" name="password" placeholder="Парола (мин. 8 знака)" minlength="8" required autocomplete="new-password" autofocus>
+      <input type="password" name="password2" placeholder="Повторете паролата" minlength="8" required autocomplete="new-password">
+      <button>Запази и влез</button>
+      <p class="err" id="err"></p>
+    </form>
+  </div>
+<?php elseif (!$authed): ?>
   <div class="cover">
     <form class="card" id="login">
       <h1>Заключен канал</h1>
-      <p><?= $ownPass
-        ? 'Въведете общата парола. Работи и админската парола на сайта.'
-        : 'Още няма обща парола. Влезте с <b>админската парола на сайта</b> и я задайте от „Управление на канала“.' ?></p>
+      <p>Въведете общата парола.</p>
       <input type="password" name="password" placeholder="Парола" required autocomplete="current-password" autofocus>
       <button>Влез</button>
       <p class="err" id="err"></p>
@@ -686,6 +706,14 @@ document.querySelectorAll('.pickme').forEach((b) => b.addEventListener('click', 
   try { localStorage.setItem(WHO, who); } catch (x) {}
   location.reload();
 }));
+const ff = $('#first');
+if (ff) ff.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (ff.password.value !== ff.password2.value) { $('#err').textContent = 'Двете полета не съвпадат.'; return; }
+  const r = await post('firstpass', { password: ff.password.value, password2: ff.password2.value });
+  if (r.ok) location.reload(); else $('#err').textContent = r.msg;
+});
+
 const co2 = $('#coverout2');
 if (co2) co2.addEventListener('click', () => { location.href = './?logout=1'; });
 
