@@ -67,13 +67,20 @@ function reply(array $data, int $code = 200): void {
 }
 /* Една обща парола за двамата. Докато не е зададена, се влиза с админската парола на сайта,
    за да има откъде да се зададе. Сесията умира, щом паролата се смени. */
-function chat_secret(): string {
-    $s = (string)setting('chat_pass_hash', '');
-    return $s !== '' ? $s : (string)setting('admin_hash', '');
+function chat_pass(): string { return (string)setting('chat_pass_hash', ''); }
+function chat_owner(): string { return (string)setting('admin_hash', ''); }
+/* Влиза се с общата парола ИЛИ с админската парола на сайта. Второто е резервният вход:
+   без него печатна грешка в общата парола заключва канала завинаги. */
+function chat_login_ok(string $pw): bool {
+    $p = chat_pass(); $o = chat_owner();
+    if ($p !== '' && password_verify($pw, $p)) return true;
+    return $o !== '' && password_verify($pw, $o);
 }
+/* Подписът пада, щом някоя от двете пароли се смени – тогава всички сесии излизат. */
+function chat_sig(): string { return hash('sha256', chat_pass() . '|' . chat_owner()); }
 function chat_authed(): bool {
-    $h = chat_secret();
-    return $h !== '' && hash_equals((string)($_SESSION['sig'] ?? ''), hash('sha256', $h));
+    return (chat_pass() !== '' || chat_owner() !== '')
+        && hash_equals((string)($_SESSION['sig'] ?? ''), chat_sig());
 }
 /* След паролата всеки казва кой от двамата е – иначе съобщенията не могат да се подредят. */
 function chat_role(): ?string {
@@ -154,13 +161,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'login') {
         if (too_many('chat_login', 8, 900)) reply(['ok' => false, 'msg' => 'Твърде много опити. Изчакайте 15 минути.'], 429);
-        $h = chat_secret();
-        if ($h === '' || !password_verify((string)($_POST['password'] ?? ''), $h)) {
+        if (!chat_login_ok((string)($_POST['password'] ?? ''))) {
             note_attempt('chat_login');
-            reply(['ok' => false, 'msg' => 'Грешна парола.'], 401);
+            reply(['ok' => false, 'msg' => chat_pass() === ''
+                ? 'Грешна парола. Обща парола още не е зададена – влезте с админската парола на сайта.'
+                : 'Грешна парола.'], 401);
         }
         session_regenerate_id(true);
-        $_SESSION['sig'] = hash('sha256', $h);
+        $_SESSION['sig'] = chat_sig();
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
         $who = (string)($_POST['who'] ?? '');
         if ($who === 'admin' || $who === 'guest') $_SESSION['role'] = $who;   // запомнен избор от този браузър
@@ -273,8 +281,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $p = (string)($_POST['password'] ?? '');
         if (mb_strlen($p) < 8) reply(['ok' => false, 'msg' => 'Паролата трябва да е поне 8 знака.'], 400);
         set_setting('chat_pass_hash', password_hash($p, PASSWORD_DEFAULT));
-        set_setting('chat_guest_hash', '');            // старата отделна парола отпада
-        $_SESSION['sig'] = hash('sha256', chat_secret());   // моята сесия остава, другите падат
+        set_setting('chat_guest_hash', '');     // старата отделна парола отпада
+        $_SESSION['sig'] = chat_sig();          // моята сесия остава, другите падат
         reply(['ok' => true, 'msg' => 'Общата парола е записана. Кажете я лично.']);
     }
 
@@ -495,7 +503,9 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
   <div class="cover">
     <form class="card" id="login">
       <h1>Заключен канал</h1>
-      <p><?= $ownPass ? 'Въведете общата парола.' : 'Още няма обща парола. Влезте с админската парола на сайта и задайте такава.' ?></p>
+      <p><?= $ownPass
+        ? 'Въведете общата парола. Работи и админската парола на сайта.'
+        : 'Още няма обща парола. Влезте с <b>админската парола на сайта</b> и я задайте от „Управление на канала“.' ?></p>
       <input type="password" name="password" placeholder="Парола" required autocomplete="current-password" autofocus>
       <button>Влез</button>
       <p class="err" id="err"></p>
