@@ -40,6 +40,20 @@ function reply(array $data, int $code = 200): void {
     exit;
 }
 
+/* Профил: име и картинка за всеки от двамата. */
+const CHAT_EMOJI = ['🦉', '🐱', '🐶', '🦊', '🐻', '🐼', '🐸', '🦄', '🌟', '🚀', '🎨', '⚽'];
+function chat_profile(string $role): array {
+    $name = trim((string)setting('chat_name_' . $role, ''));
+    $emoji = (string)setting('chat_emoji_' . $role, '');
+    return [
+        'name' => $name !== '' ? $name : ($role === 'admin' ? 'Админ' : 'Вторият човек'),
+        'emoji' => in_array($emoji, CHAT_EMOJI, true) ? $emoji : ($role === 'admin' ? '🦉' : '🐱'),
+    ];
+}
+function chat_profiles(): array {
+    return ['admin' => chat_profile('admin'), 'guest' => chat_profile('guest')];
+}
+
 $role = chat_role();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -63,6 +77,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($role === null) reply(['ok' => false, 'msg' => 'Влезте първо.'], 401);
+
+    if ($action === 'profile') {
+        $name = trim((string)preg_replace('/[\x00-\x1F\x7F]/u', '', (string)($_POST['name'] ?? '')));
+        $emoji = (string)($_POST['emoji'] ?? '');
+        if ($name === '' || mb_strlen($name) > 30) reply(['ok' => false, 'msg' => 'Името трябва да е между 1 и 30 знака.'], 400);
+        if (!in_array($emoji, CHAT_EMOJI, true)) reply(['ok' => false, 'msg' => 'Изберете картинка от списъка.'], 400);
+        set_setting('chat_name_' . $role, $name);
+        set_setting('chat_emoji_' . $role, $emoji);
+        reply(['ok' => true, 'msg' => 'Профилът е записан.']);
+    }
 
     if ($action === 'send') {
         if (too_many('chat_send', 60, 60)) reply(['ok' => false, 'msg' => 'Твърде бързо. Изчакайте малко.'], 429);
@@ -105,7 +129,7 @@ if (isset($_GET['logout'])) {
 if (isset($_GET['feed'])) {
     if ($role === null) reply(['ok' => false, 'msg' => 'Влезте първо.'], 401);
     $rows = array_reverse($pdo->query('SELECT id, who, body, created_at FROM chat_messages ORDER BY id DESC LIMIT 300')->fetchAll());
-    reply(['ok' => true, 'role' => $role, 'msgs' => array_map(fn($r) => [
+    reply(['ok' => true, 'role' => $role, 'profiles' => chat_profiles(), 'msgs' => array_map(fn($r) => [
         'id' => (int)$r['id'], 'who' => $r['who'], 'body' => $r['body'], 'at' => $r['created_at'],
     ], $rows)]);
 }
@@ -147,6 +171,12 @@ $csrf = (string)$_SESSION['csrf'];
   .box form { display: grid; gap: 10px; }
   .note { font-size: .8rem; opacity: .7; text-align: center; margin: 4px; }
   #status { color: #b00020; font-size: .85rem; margin: 4px 16px; min-height: 1em; }
+  .emojis { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .em { position: relative; cursor: pointer; }
+  .em input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .em span { display: inline-block; font-size: 1.5rem; padding: 2px 6px; border-radius: 10px; border: 2px solid transparent; }
+  .em input:checked + span { border-color: #1E3A8A; background: #EAF3FF; }
+  .em input:focus-visible + span { outline: 2px solid #3299FF; }
   @media (max-width: 480px) { .msg { max-width: 92%; } }
 </style>
 </head>
@@ -166,6 +196,21 @@ $csrf = (string)$_SESSION['csrf'];
     <span><?= $role === 'admin' ? 'Вие сте админ' : 'Влезли сте' ?></span>
     <a href="./?logout=1">Изход</a>
   </header>
+  <?php $me = chat_profile($role); ?>
+  <details class="admin">
+    <summary>Моят профил: <?= $me['emoji'] ?> <?= htmlspecialchars($me['name'], ENT_QUOTES, 'UTF-8') ?></summary>
+    <form id="profform">
+      <label>Как ви виждат
+        <input name="name" maxlength="30" required value="<?= htmlspecialchars($me['name'], ENT_QUOTES, 'UTF-8') ?>" style="width:100%">
+      </label>
+      <div class="emojis">
+        <?php foreach (CHAT_EMOJI as $e): ?>
+        <label class="em"><input type="radio" name="emoji" value="<?= $e ?>"<?= $e === $me['emoji'] ? ' checked' : '' ?>><span><?= $e ?></span></label>
+        <?php endforeach; ?>
+      </div>
+      <button>Запиши профила</button>
+    </form>
+  </details>
   <?php if ($role === 'admin'): ?>
   <details class="admin">
     <summary>Настройки за втория човек</summary>
@@ -219,7 +264,7 @@ if (lg) lg.addEventListener('submit', async (e) => {
 function fmt(at) {
   return new Date(at.replace(' ', 'T') + 'Z').toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
 }
-function render(msgs) {
+function render(msgs, profiles) {
   const log = $('#log');
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.textContent = '';
@@ -229,9 +274,10 @@ function render(msgs) {
   }
   for (const m of msgs) {
     const mine = m.who === ROLE;
+    const p = (profiles && profiles[m.who]) || { name: '', emoji: '' };
     const d = document.createElement('div'); d.className = 'msg' + (mine ? ' me' : '');
     const b = document.createElement('div'); b.className = 'body'; b.textContent = m.body;
-    const t = document.createElement('small'); t.textContent = (mine ? 'Вие' : 'Другия') + ' · ' + fmt(m.at);
+    const t = document.createElement('small'); t.textContent = p.emoji + ' ' + p.name + ' · ' + fmt(m.at);
     d.append(b, t);
     log.appendChild(d);
   }
@@ -244,8 +290,8 @@ async function feed() {
     const r = await fetch('./index.php?feed=1', { credentials: 'same-origin', cache: 'no-store' });
     const j = await r.json();
     if (!j.ok) { status_(j.msg); return; }
-    const s = JSON.stringify(j.msgs);
-    if (s !== lastSig) { lastSig = s; render(j.msgs); }
+    const s = JSON.stringify([j.msgs, j.profiles]);
+    if (s !== lastSig) { lastSig = s; render(j.msgs, j.profiles); }
     status_('');
   } catch (e) {
     status_('Няма връзка. Опитваме пак…');
@@ -268,6 +314,17 @@ if (ROLE) {
   });
   sf.body.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sf.requestSubmit(); }
+  });
+
+  const pf = $('#profform');
+  pf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const picked = pf.querySelector('input[name=emoji]:checked');
+    if (!picked) { status_('Изберете картинка.'); return; }
+    const name = pf.querySelector('input[name=name]').value.trim();
+    const r = await post('profile', { name, emoji: picked.value });
+    status_(r.msg || '');
+    if (r.ok) { lastSig = ''; feed(); }
   });
 
   if (ROLE === 'admin') {
