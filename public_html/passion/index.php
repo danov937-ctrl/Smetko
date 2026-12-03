@@ -38,7 +38,8 @@ header('X-Robots-Tag: noindex, nofollow, noarchive');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store, private');
-header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+/* img-src blob: – снимките се разшифроват в браузъра и се показват като blob, никога по мрежата в явен вид */
+header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
 
 $pdo = db();
 if (setting('chat_schema') !== CHAT_SCHEMA) {
@@ -396,8 +397,34 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
   .rs button.add { color: var(--muted); }
   .empty { margin: auto; color: var(--muted); text-align: center; }
 
-  form#send { display: flex; gap: 8px; padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--line); }
+  form#send { display: flex; gap: 8px; padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--line); align-items: flex-end; }
   form#send textarea { flex: 1; }
+  .tools { display: flex; gap: 4px; }
+  .tool { background: var(--panel2); color: var(--text); border: 1px solid var(--line); padding: 8px 10px; font-size: 1.1rem; line-height: 1; }
+  .tool.on { border-color: var(--amber); background: rgba(242,166,62,.16); }
+
+  #picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 2px;
+            max-height: 190px; overflow-y: auto; padding: 8px 14px; background: var(--panel2);
+            border-top: 1px solid var(--line); }
+  #picker[hidden] { display: none; }
+  #picker button { background: none; border: 0; font-size: 1.4rem; padding: 6px 0; border-radius: 8px; }
+  #picker button:hover { background: var(--panel); }
+
+  .ph { display: block; max-width: min(280px, 100%); border-radius: 12px; cursor: zoom-in; background: var(--panel2); }
+  .ph.bad { padding: 14px; font-size: .85rem; }
+  .cap { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bub.img { padding: 6px; }
+  .burn { color: var(--amber); }
+
+  #drop { position: fixed; inset: 0; z-index: 8; display: none; place-items: center;
+          background: rgba(12,18,29,.88); color: var(--amber); font-weight: 800; font-size: 1.2rem;
+          border: 3px dashed var(--amber); }
+  #drop.on { display: grid; }
+
+  .vwrap { display: grid; gap: 12px; justify-items: center; max-width: 100%; }
+  #vimg { max-width: min(92vw, 1100px); max-height: 80vh; border-radius: 12px; }
+  .vbar { display: flex; gap: 10px; align-items: center; }
+  .vbar a { color: var(--amber); font-weight: 700; }
   .note { margin: 0; padding: 7px 14px 10px; font-size: .74rem; color: var(--muted); background: var(--panel);
           display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
   #status { min-height: 1.2em; margin: 0; padding: 0 14px 6px; font-size: .82rem; color: var(--amber); background: var(--panel); }
@@ -416,7 +443,13 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
              border: 2px solid transparent; cursor: pointer; }
   .em input:checked + span { border-color: var(--amber); background: var(--panel2); }
   .em input:focus-visible + span { outline: 2px solid var(--amber); }
-  @media (max-width: 520px) { .msg { max-width: 90%; } }
+  @media (max-width: 520px) {
+    .msg { max-width: 90%; }
+    /* на тесен екран полето е на свой ред, инак остава тясно между бутоните */
+    form#send { flex-wrap: wrap; }
+    form#send textarea { order: -1; flex: 1 1 100%; }
+    form#send .tools { flex: 1; }
+  }
 </style>
 </head>
 <body>
@@ -505,7 +538,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
       <button type="button" class="tool" id="burnbtn" title="Изгори веднага след прочитане" aria-pressed="false">🔥</button>
     </div>
     <textarea name="body" rows="2" maxlength="<?= CHAT_PLAIN_MAX ?>" placeholder="Съобщение…"></textarea>
-    <button>Изпрати</button>
+    <button id="sendbtn">Изпрати</button>
     <input type="file" id="file" accept="image/*" hidden>
   </form>
   <p class="note">
@@ -733,14 +766,27 @@ function render(msgs) {
     const d = document.createElement('div'); d.className = 'msg' + (mine ? ' me' : '');
     const b = document.createElement('div'); b.className = 'bub';
     const txt = plain.get(m.id);
-    if (txt === undefined) { b.classList.add('bad'); b.textContent = '🔒 не може да се разчете с тази фраза'; }
-    else b.textContent = txt;
+
+    if (m.kind === 'img') {
+      b.classList.add('img');
+      const img = document.createElement('img'); img.className = 'ph'; img.alt = 'снимка';
+      img.addEventListener('click', () => { if (img.src) viewer(img.src); });
+      b.appendChild(img);
+      loadPhoto(m, img);
+      if (txt) { const c = document.createElement('div'); c.className = 'cap'; c.textContent = txt; b.appendChild(c); }
+    } else if (txt === undefined) {
+      b.classList.add('bad'); b.textContent = '🔒 не може да се разчете с тази фраза';
+    } else b.textContent = txt;
     d.appendChild(b);
 
     const meta = document.createElement('div'); meta.className = 'meta';
     const who = document.createElement('span');
     who.textContent = (mine ? '' : pr.emoji + ' ' + pr.name + ' · ') + hhmm(m.at);
     meta.appendChild(who);
+    if (m.burn) {
+      const f = document.createElement('span'); f.className = 'burn'; f.textContent = '🔥';
+      f.title = 'Изгаря веднага щом бъде прочетено'; meta.appendChild(f);
+    }
     if (mine) {
       const t = document.createElement('span'); t.className = 'tick' + (m.read ? ' read' : '');
       t.textContent = m.read ? '✓✓' : (m.deliv ? '✓' : '·');
@@ -757,23 +803,61 @@ function render(msgs) {
   if (bottom) log.scrollTop = log.scrollHeight;
 }
 
-/* ---------- звук и заглавие ---------- */
-let sound = localStorage.getItem('passion.sound') !== '0';
-function soundLabel() { const b = $('#soundbtn'); if (b) b.textContent = sound ? '🔔 Звук: вкл.' : '🔕 Звук: изкл.'; }
-function beep() {
-  if (!sound) return;
-  try {
-    const a = new (window.AudioContext || window.webkitAudioContext)();
-    const o = a.createOscillator(), g = a.createGain();
-    o.frequency.value = 660; o.connect(g); g.connect(a.destination);
-    g.gain.setValueAtTime(.0001, a.currentTime);
-    g.gain.exponentialRampToValueAtTime(.08, a.currentTime + .02);
-    g.gain.exponentialRampToValueAtTime(.0001, a.currentTime + .3);
-    o.start(); o.stop(a.currentTime + .32);
-    setTimeout(() => a.close(), 500);
-  } catch (e) {}
-}
 function title() { document.title = unread > 0 ? '(' + unread + ') Канал' : 'Канал'; }
+
+/* ---------- снимки ---------- */
+const photos = new Map();   // fileid → адрес на разшифрованата снимка в браузъра
+
+async function shrink(file) {
+  const bmp = await createImageBitmap(file);
+  const max = 1600, s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * s)), h = Math.max(1, Math.round(bmp.height * s));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);   // инак прозрачното става черно
+  x.drawImage(bmp, 0, 0, w, h); bmp.close();
+  return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('canvas')), 'image/jpeg', .82));
+}
+
+async function loadPhoto(m, img) {
+  if (photos.has(m.file)) { img.src = photos.get(m.file); return; }
+  try {
+    const r = await fetch('./index.php?file=' + encodeURIComponent(m.file), { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) throw new Error('404');
+    const buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(m.fiv) }, KEY, unb64(await r.text()));
+    const url = URL.createObjectURL(new Blob([buf], { type: m.mime || 'image/jpeg' }));
+    /* снимката идва след рисуването и избутва съдържанието – ако сме долу, оставаме долу */
+    img.addEventListener('load', () => {
+      const log = $('#log');
+      if (log.scrollHeight - log.scrollTop - log.clientHeight < 420) log.scrollTop = log.scrollHeight;
+    });
+    photos.set(m.file, url); img.src = url;
+  } catch (e) {
+    img.replaceWith(Object.assign(document.createElement('div'),
+      { className: 'ph bad', textContent: '🔒 снимката не може да се разчете' }));
+  }
+}
+
+async function sendPhoto(file) {
+  if (!KEY || !file) return;
+  if (!/^image\//.test(file.type)) { say('Това не е снимка.'); return; }
+  say('Заключваме снимката…');
+  try {
+    const buf = await (await shrink(file)).arrayBuffer();
+    const fiv = crypto.getRandomValues(new Uint8Array(12));
+    const data = b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: fiv }, KEY, buf));
+    if (data.length > <?= CHAT_IMG_MAX ?>) { say('Снимката е твърде голяма дори след смаляване.'); return; }
+    const ta = $('#send textarea');
+    const cap = await seal(KEY, ta.value.trim());
+    const r = await post('send', { kind: 'img', ct: cap.ct, iv: cap.iv, data, fiv: b64(fiv), mime: 'image/jpeg', burn: burnOn ? '1' : '' });
+    if (!r.ok) { say(r.msg); return; }
+    ta.value = ''; setBurn(false); say(''); lastSig = ''; await tick();
+  } catch (e) { say('Снимката не можа да се изпрати.'); }
+}
+
+function viewer(url) {
+  $('#vimg').src = url; $('#vsave').href = url; $('#viewer').hidden = false;
+}
 
 /* ---------- потокът ---------- */
 async function tick() {
@@ -801,6 +885,10 @@ async function tick() {
     if (m.who !== j.role && m.id > maxSeen) fresh++;
   }
   for (const id of [...plain.keys()]) if (!j.msgs.some((m) => m.id === id)) plain.delete(id);
+  /* изтритите снимки ги пускаме и от паметта на браузъра */
+  for (const f of [...photos.keys()]) {
+    if (!j.msgs.some((m) => m.file === f)) { URL.revokeObjectURL(photos.get(f)); photos.delete(f); }
+  }
 
   const sig = JSON.stringify([j.msgs.map((m) => [m.id, m.deliv, m.read, m.react]), j.profiles, j.other]);
   if (sig !== lastSig) { lastSig = sig; render(j.msgs); }
@@ -809,7 +897,7 @@ async function tick() {
   const incoming = j.msgs.filter((m) => m.who !== j.role).map((m) => m.id);
   const topIn = incoming.length ? Math.max(...incoming) : 0;
 
-  if (booted && fresh > 0) { beep(); if (document.hidden) { unread += fresh; title(); } }
+  if (booted && fresh > 0 && document.hidden) { unread += fresh; title(); }
   booted = true;
 
   /* „прочетено“ – само когато екранът е отворен */
@@ -825,7 +913,7 @@ let idleAt = Date.now(), typedAt = 0, timer = null;
 function bump() { idleAt = Date.now(); }
 
 function start() {
-  soundLabel(); title();
+  title();
   tick();
   if (timer) clearInterval(timer);
   timer = setInterval(() => {
@@ -841,8 +929,8 @@ function start() {
     const btn = sf.querySelector('button'); btn.disabled = true;
     try {
       const { iv, ct } = await seal(KEY, text);
-      const r = await post('send', { ct, iv });
-      if (r.ok) { ta.value = ''; lastSig = ''; await tick(); } else say(r.msg);
+      const r = await post('send', { ct, iv, burn: burnOn ? '1' : '' });
+      if (r.ok) { ta.value = ''; setBurn(false); lastSig = ''; await tick(); } else say(r.msg);
     } catch (x) { say('Съобщението не можа да се заключи.'); }
     btn.disabled = false; ta.focus();
   });
@@ -853,19 +941,87 @@ function start() {
   sf.body.addEventListener('input', () => {
     if (Date.now() - typedAt > 3000) { typedAt = Date.now(); post('typing', {}); }
   });
+  /* снимка с Ctrl+V */
+  sf.body.addEventListener('paste', (e) => {
+    const it = [...((e.clipboardData && e.clipboardData.items) || [])].find((i) => /^image\//.test(i.type));
+    if (it) { e.preventDefault(); sendPhoto(it.getAsFile()); }
+  });
+  /* снимка с влачене */
+  const zone = $('#drop');
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  document.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); zone.classList.add('on'); } });
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) zone.classList.remove('on'); });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); zone.classList.remove('on');
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) sendPhoto(f);
+  });
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { bump(); unread = 0; title(); tick(); } });
   ['click', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, bump, { passive: true }));
 }
 
+/* ---------- емотиконки, снимки, изгаряне ---------- */
+const EMO = ('😀 😃 😄 😁 😅 😂 🤣 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 🥲 😋 😛 😜 🤪 😝 🤗 🤭 🤫 🤔 🤐 '
+  + '😐 😑 😶 😏 😒 🙄 😬 😮‍💨 😌 😔 😪 🤤 😴 🥵 🥶 🥴 😵 🤯 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 '
+  + '😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 🤬 😈 💀 💩 👻 👽 🤖 🎃 😺 😻 🙀 😿 '
+  + '👍 👎 👌 ✌️ 🤞 🤟 🤘 👏 🙌 🤝 🙏 💪 👋 🤲 ✍️ 💅 👀 🫶 '
+  + '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💌 💋 🔥 ✨ 🌟 ⭐ 💫 💥 💢 💤 '
+  + '🌹 🌸 🌺 🌻 🌷 🍀 🌙 ☀️ ⛅ 🌧️ ❄️ ⛄ 🌈 🎄 🎁 🎉 🎊 🥂 🍾 ☕ 🍷 🍺 🍕 🍔 🍫 🍰 🎂 '
+  + '🏠 🚗 ✈️ 🚂 ⌚ 📱 💻 📷 🔑 🔒 🔓 📎 ✂️ 📌 💡 🕯️ 🎵 🎧 ⚽ 🏀 🎯 🎲 🃏 '
+  + '✅ ❌ ❗ ❓ ⚠️ 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ ➕ ➖ ✔️ 💯 🆗 🔝 ♾️').split(' ');
+
+let burnOn = false;
+function setBurn(v) {
+  burnOn = v;
+  const b = $('#burnbtn');
+  b.classList.toggle('on', v); b.setAttribute('aria-pressed', v ? 'true' : 'false');
+}
+
+function insertText(t) {
+  const ta = $('#send textarea');
+  const a = ta.selectionStart ?? ta.value.length, z = ta.selectionEnd ?? ta.value.length;
+  ta.value = ta.value.slice(0, a) + t + ta.value.slice(z);
+  ta.selectionStart = ta.selectionEnd = a + t.length;
+  ta.focus();
+}
+
 if (CFG.role) {
-  $('#soundbtn').addEventListener('click', () => {
-    sound = !sound; localStorage.setItem('passion.sound', sound ? '1' : '0'); soundLabel();
+  const pick = $('#picker');
+  for (const e of EMO) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = e;
+    b.addEventListener('click', () => insertText(e));
+    pick.appendChild(b);
+  }
+  $('#emojibtn').addEventListener('click', () => {
+    pick.hidden = !pick.hidden;
+    $('#emojibtn').setAttribute('aria-expanded', pick.hidden ? 'false' : 'true');
+    $('#emojibtn').classList.toggle('on', !pick.hidden);
   });
+  $('#burnbtn').addEventListener('click', () => {
+    setBurn(!burnOn);
+    say(burnOn ? 'Следващото съобщение изгаря веднага щом бъде прочетено.' : '');
+  });
+  $('#filebtn').addEventListener('click', () => $('#file').click());
+  $('#file').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f) sendPhoto(f);
+  });
+  $('#vclose').addEventListener('click', () => { $('#viewer').hidden = true; $('#vimg').removeAttribute('src'); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('#viewer').hidden) { $('#viewer').hidden = true; $('#vimg').removeAttribute('src'); }
+    else if (!$('#picker').hidden) $('#emojibtn').click();
+  });
+
   $('#panic').addEventListener('click', async () => {
-    if (!confirm('Да изтрия всички съобщения веднага – и за двамата?')) return;
+    if (!confirm('Да изтрия всички съобщения и снимки веднага – и за двамата?')) return;
     const r = await post('panic', {});
-    plain.clear(); lastSig = ''; say(r.msg || ''); tick();
+    plain.clear();
+    for (const [f, u] of photos) { URL.revokeObjectURL(u); photos.delete(f); }
+    lastSig = ''; say(r.msg || ''); tick();
   });
   const pf = $('#profform');
   pf.addEventListener('submit', async (e) => {
