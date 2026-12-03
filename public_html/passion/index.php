@@ -52,6 +52,10 @@ if (setting('chat_schema') !== CHAT_SCHEMA) {
     $pdo->exec('CREATE TABLE IF NOT EXISTS chat_presence (role TEXT PRIMARY KEY, last_seen TEXT, typing_until INTEGER DEFAULT 0)');
     set_setting('chat_schema', CHAT_SCHEMA);
 }
+/* Добавено по-късно – с ALTER, за да не се трият съобщенията при обновяване. */
+if (!in_array('reply_to', array_column($pdo->query('PRAGMA table_info(chat_messages)')->fetchAll(), 'name'), true)) {
+    $pdo->exec('ALTER TABLE chat_messages ADD COLUMN reply_to INTEGER');
+}
 
 if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));
 
@@ -61,15 +65,21 @@ function reply(array $data, int $code = 200): void {
     echo json_encode($data, JSON_UNESCAPED_UNICODE);
     exit;
 }
-/* Ролята важи само докато паролата на този човек не е сменена. */
-function chat_hash(string $role): string {
-    return $role === 'admin' ? (string)setting('admin_hash', '') : (string)setting('chat_guest_hash', '');
+/* Една обща парола за двамата. Докато не е зададена, се влиза с админската парола на сайта,
+   за да има откъде да се зададе. Сесията умира, щом паролата се смени. */
+function chat_secret(): string {
+    $s = (string)setting('chat_pass_hash', '');
+    return $s !== '' ? $s : (string)setting('admin_hash', '');
 }
+function chat_authed(): bool {
+    $h = chat_secret();
+    return $h !== '' && hash_equals((string)($_SESSION['sig'] ?? ''), hash('sha256', $h));
+}
+/* След паролата всеки казва кой от двамата е – иначе съобщенията не могат да се подредят. */
 function chat_role(): ?string {
+    if (!chat_authed()) return null;
     $r = (string)($_SESSION['role'] ?? '');
-    if ($r !== 'admin' && $r !== 'guest') return null;
-    $h = chat_hash($r);
-    return $h !== '' && hash_equals((string)($_SESSION['sig'] ?? ''), hash('sha256', $h)) ? $r : null;
+    return ($r === 'admin' || $r === 'guest') ? $r : null;
 }
 function chat_other(string $role): string { return $role === 'admin' ? 'guest' : 'admin'; }
 function chat_keep(): int {
@@ -144,19 +154,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'login') {
         if (too_many('chat_login', 8, 900)) reply(['ok' => false, 'msg' => 'Твърде много опити. Изчакайте 15 минути.'], 429);
-        $pw = (string)($_POST['password'] ?? '');
-        $who = null;
-        if (chat_hash('admin') !== '' && password_verify($pw, chat_hash('admin'))) $who = 'admin';
-        elseif (chat_hash('guest') !== '' && password_verify($pw, chat_hash('guest'))) $who = 'guest';
-        if ($who === null) { note_attempt('chat_login'); reply(['ok' => false, 'msg' => 'Грешна парола.'], 401); }
+        $h = chat_secret();
+        if ($h === '' || !password_verify((string)($_POST['password'] ?? ''), $h)) {
+            note_attempt('chat_login');
+            reply(['ok' => false, 'msg' => 'Грешна парола.'], 401);
+        }
         session_regenerate_id(true);
-        $_SESSION['role'] = $who;
-        $_SESSION['sig'] = hash('sha256', chat_hash($who));
+        $_SESSION['sig'] = hash('sha256', $h);
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
+        $who = (string)($_POST['who'] ?? '');
+        if ($who === 'admin' || $who === 'guest') $_SESSION['role'] = $who;   // запомнен избор от този браузър
         reply(['ok' => true]);
     }
 
-    if ($role === null) reply(['ok' => false, 'msg' => 'Влезте първо.'], 401);
+    if (!chat_authed()) reply(['ok' => false, 'msg' => 'Влезте първо.'], 401);
+
+    if ($action === 'setrole') {
+        $who = (string)($_POST['who'] ?? '');
+        if ($who !== 'admin' && $who !== 'guest') reply(['ok' => false, 'msg' => 'Изберете кой сте.'], 400);
+        $_SESSION['role'] = $who;
+        reply(['ok' => true]);
+    }
+
+    if ($role === null) reply(['ok' => false, 'msg' => 'Изберете кой сте.'], 409);
     $other = chat_other($role);
 
     if ($action === 'send') {
@@ -166,6 +186,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $burn = !empty($_POST['burn']) ? 1 : 0;
         $kind = ($_POST['kind'] ?? '') === 'img' ? 'img' : 'text';
         $fileid = $fiv = $mime = null;
+
+        $reply = (int)($_POST['reply_to'] ?? 0);
+        if ($reply > 0) {
+            $st = $pdo->prepare('SELECT 1 FROM chat_messages WHERE id = ?');
+            $st->execute([$reply]);
+            if (!$st->fetchColumn()) $reply = 0;   // цитираното вече е изтрито
+        }
 
         if ($kind === 'img') {
             $data = (string)($_POST['data'] ?? '');
@@ -180,8 +207,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         note_attempt('chat_send');
-        $pdo->prepare('INSERT INTO chat_messages(who, kind, ct, iv, fileid, fiv, mime, burn, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$role, $kind, $ct, $iv, $fileid, $fiv, $mime, $burn, gmdate('Y-m-d H:i:s')]);
+        $pdo->prepare('INSERT INTO chat_messages(who, kind, ct, iv, fileid, fiv, mime, burn, reply_to, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$role, $kind, $ct, $iv, $fileid, $fiv, $mime, $burn, $reply ?: null, gmdate('Y-m-d H:i:s')]);
         chat_touch($pdo, $role);
         reply(['ok' => true, 'id' => (int)$pdo->lastInsertId()]);
     }
@@ -241,8 +268,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         reply(['ok' => true, 'msg' => 'Профилът е записан.']);
     }
 
-    /* ---- само админът ---- */
-    if ($role !== 'admin') reply(['ok' => false, 'msg' => 'Само за админа.'], 403);
+    /* Паролата е обща, значи и двамата са равни – всеки може да променя настройките на канала. */
+    if ($action === 'setpass') {
+        $p = (string)($_POST['password'] ?? '');
+        if (mb_strlen($p) < 8) reply(['ok' => false, 'msg' => 'Паролата трябва да е поне 8 знака.'], 400);
+        set_setting('chat_pass_hash', password_hash($p, PASSWORD_DEFAULT));
+        set_setting('chat_guest_hash', '');            // старата отделна парола отпада
+        $_SESSION['sig'] = hash('sha256', chat_secret());   // моята сесия остава, другите падат
+        reply(['ok' => true, 'msg' => 'Общата парола е записана. Кажете я лично.']);
+    }
 
     if ($action === 'setlock') {
         $salt = (string)($_POST['salt'] ?? ''); $iv = (string)($_POST['iv'] ?? ''); $ct = (string)($_POST['ct'] ?? '');
@@ -257,16 +291,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!array_key_exists($k, CHAT_KEEP_OPTS)) reply(['ok' => false, 'msg' => 'Непознат избор.'], 400);
         set_setting('chat_keep', (string)$k);
         reply(['ok' => true, 'msg' => 'Записано: ' . CHAT_KEEP_OPTS[$k] . '.']);
-    }
-    if ($action === 'setguest') {
-        $p = (string)($_POST['password'] ?? '');
-        if (mb_strlen($p) < 10) reply(['ok' => false, 'msg' => 'Паролата трябва да е поне 10 знака.'], 400);
-        set_setting('chat_guest_hash', password_hash($p, PASSWORD_DEFAULT));
-        reply(['ok' => true, 'msg' => 'Паролата е записана. Дайте я лично.']);
-    }
-    if ($action === 'revoke') {
-        set_setting('chat_guest_hash', '');
-        reply(['ok' => true, 'msg' => 'Достъпът на другия е изключен.']);
     }
     reply(['ok' => false, 'msg' => 'Непознато действие.'], 400);
 }
@@ -302,7 +326,7 @@ if (isset($_GET['feed'])) {
     $pdo->prepare('UPDATE chat_messages SET delivered_at = ? WHERE who = ? AND delivered_at IS NULL')
         ->execute([gmdate('Y-m-d H:i:s'), $other]);
 
-    $rows = array_reverse($pdo->query('SELECT id, who, kind, ct, iv, fileid, fiv, mime, burn, created_at, delivered_at, read_at
+    $rows = array_reverse($pdo->query('SELECT id, who, kind, ct, iv, fileid, fiv, mime, burn, reply_to, created_at, delivered_at, read_at
                                        FROM chat_messages ORDER BY id DESC LIMIT 400')->fetchAll());
     $react = [];
     foreach ($pdo->query('SELECT msg_id, who, emoji FROM chat_reactions') as $r) {
@@ -321,6 +345,7 @@ if (isset($_GET['feed'])) {
         'msgs' => array_map(fn($r) => [
             'id' => (int)$r['id'], 'who' => $r['who'], 'kind' => $r['kind'], 'ct' => $r['ct'], 'iv' => $r['iv'],
             'file' => $r['fileid'], 'fiv' => $r['fiv'], 'mime' => $r['mime'], 'burn' => (int)$r['burn'],
+            'reply' => $r['reply_to'] !== null ? (int)$r['reply_to'] : null,
             'at' => $r['created_at'], 'deliv' => $r['delivered_at'], 'read' => $r['read_at'],
             'react' => $react[(int)$r['id']] ?? new stdClass(),
         ], $rows),
@@ -330,6 +355,8 @@ if (isset($_GET['feed'])) {
 header('Content-Type: text/html; charset=utf-8');
 $lock = chat_lock();
 $me = $role !== null ? chat_profile($role) : null;
+$authed = chat_authed();
+$ownPass = setting('chat_pass_hash', '') !== '';
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 ?>
 <!doctype html>
@@ -410,6 +437,17 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
   #picker button { background: none; border: 0; font-size: 1.4rem; padding: 6px 0; border-radius: 8px; }
   #picker button:hover { background: var(--panel); }
 
+  #replybar { display: flex; gap: 10px; align-items: center; padding: 8px 14px; background: var(--panel2);
+              border-top: 1px solid var(--line); border-left: 3px solid var(--amber); font-size: .84rem; color: var(--muted); }
+  #replybar[hidden] { display: none; }
+  #replytext { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #replybar button { background: none; border: 0; color: var(--muted); padding: 2px 6px; font-size: 1rem; }
+
+  .quote { border-left: 3px solid var(--amber); padding: 2px 0 2px 8px; margin-bottom: 6px;
+           font-size: .82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .msg.me .quote { color: #BBD0F0; }
+  .pickme { width: 100%; font-size: 1.05rem; padding: 14px; }
+
   .ph { display: block; max-width: min(280px, 100%); border-radius: 12px; cursor: zoom-in; background: var(--panel2); }
   .ph.bad { padding: 14px; font-size: .85rem; }
   .cap { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -453,15 +491,25 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 </style>
 </head>
 <body>
-<?php if ($role === null): ?>
+<?php if (!$authed): ?>
   <div class="cover">
     <form class="card" id="login">
       <h1>Заключен канал</h1>
-      <p>Въведете паролата за вход.</p>
+      <p><?= $ownPass ? 'Въведете общата парола.' : 'Още няма обща парола. Влезте с админската парола на сайта и задайте такава.' ?></p>
       <input type="password" name="password" placeholder="Парола" required autocomplete="current-password" autofocus>
       <button>Влез</button>
       <p class="err" id="err"></p>
     </form>
+  </div>
+<?php elseif ($role === null): $pa = chat_profile('admin'); $pb = chat_profile('guest'); ?>
+  <div class="cover">
+    <div class="card">
+      <h1>Кой сте вие?</h1>
+      <p>Паролата е обща, затова кажете кой от двамата сте. Браузърът ще го запомни.</p>
+      <button type="button" class="pickme" data-who="admin"><?= $pa['emoji'] ?> <?= $h($pa['name']) ?></button>
+      <button type="button" class="pickme ghost" data-who="guest"><?= $pb['emoji'] ?> <?= $h($pb['name']) ?></button>
+      <button class="lnk" type="button" id="coverout2" style="justify-self:center">Изход</button>
+    </div>
   </div>
 <?php else: ?>
   <header>
@@ -490,13 +538,21 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
         </div>
         <button>Запиши профила</button>
       </form>
+      <div class="row">
+        <button class="lnk" type="button" id="notme">Аз съм другият човек</button>
+      </div>
     </div>
   </details>
 
-  <?php if ($role === 'admin'): ?>
   <details class="pane">
     <summary>Управление на канала</summary>
     <div class="inner">
+      <form id="passform">
+        <label>Обща парола за двамата (мин. 8 знака)
+          <input type="password" name="password" minlength="8" required autocomplete="new-password">
+        </label>
+        <button class="ghost">Запиши общата парола</button>
+      </form>
       <form id="lockform">
         <label>Тайна фраза за криптиране (мин. 12 знака)
           <input type="password" name="pass" minlength="12" required autocomplete="new-password" placeholder="<?= $lock ? 'нова фраза – старите съобщения се трият' : 'напр. четири несвързани думи' ?>">
@@ -516,21 +572,17 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
         </label>
         <button class="ghost">Запиши</button>
       </form>
-      <form id="setguest">
-        <label>Парола за другия (мин. 10 знака)
-          <input type="password" name="password" minlength="10" required autocomplete="new-password">
-        </label>
-        <button class="ghost">Запиши паролата</button>
-      </form>
-      <div class="row"><button class="ghost sm" type="button" id="revoke">Изключи достъпа му</button></div>
     </div>
   </details>
-  <?php endif; ?>
 
   <main id="log" aria-live="polite"></main>
   <div id="drop">Пуснете снимката тук</div>
   <p id="status" role="status"></p>
   <div id="picker" hidden></div>
+  <div id="replybar" hidden>
+    <span id="replytext"></span>
+    <button type="button" id="replycancel" title="Откажи отговора">✕</button>
+  </div>
   <form id="send">
     <div class="tools">
       <button type="button" class="tool" id="emojibtn" title="Емотиконки" aria-expanded="false">🙂</button>
@@ -606,12 +658,26 @@ async function post(action, fields) {
 }
 
 /* ---------- вход ---------- */
+const WHO = 'passion.who';
 const lg = $('#login');
 if (lg) lg.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const r = await post('login', { password: lg.password.value });
+  let who = '';
+  try { who = localStorage.getItem(WHO) || ''; } catch (x) {}
+  const r = await post('login', { password: lg.password.value, who });
   if (r.ok) location.reload(); else $('#err').textContent = r.msg;
 });
+
+/* Избор кой от двамата съм – паролата е обща, затова се пита веднъж на браузър. */
+document.querySelectorAll('.pickme').forEach((b) => b.addEventListener('click', async () => {
+  const who = b.getAttribute('data-who');
+  const r = await post('setrole', { who });
+  if (!r.ok) { $('#status').textContent = r.msg; return; }
+  try { localStorage.setItem(WHO, who); } catch (x) {}
+  location.reload();
+}));
+const co2 = $('#coverout2');
+if (co2) co2.addEventListener('click', () => { location.href = './?logout=1'; });
 
 /* ---------- ключът ---------- */
 const b64 = (b) => { let s = ''; const u = new Uint8Array(b); for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); };
@@ -666,15 +732,10 @@ async function bootKey() {
   if (!CFG.role) return;
   const cover = $('#unlock');
   if (!CFG.lock) {
-    if (CFG.role === 'admin') {
-      $('#covertitle').textContent = 'Заключи канала';
-      $('#covertext').textContent = 'Изберете тайна фраза. С нея се заключват съобщенията и сървърът никога не я вижда. Кажете я на другия лично – не през този чат.';
-      $('#setupform').hidden = false;
-      $('#setupform').querySelector('input').focus();
-    } else {
-      $('#covertitle').textContent = 'Каналът не е заключен';
-      $('#covertext').textContent = 'Другият още не е задал тайна фраза. Изчакайте да ви я каже и презаредете страницата.';
-    }
+    $('#covertitle').textContent = 'Заключи канала';
+    $('#covertext').textContent = 'Още няма тайна фраза. Ако другият вече е задал такава, презаредете страницата. Ако не – изберете я сега и му я кажете лично, не тук.';
+    $('#setupform').hidden = false;
+    $('#setupform').querySelector('input').focus();
     cover.hidden = false;
     return;
   }
@@ -724,6 +785,24 @@ function ago(at) {
   return 'преди ' + Math.round(s / 86400) + ' дни';
 }
 
+/* ---------- отговор на съобщение ---------- */
+let replyTo = 0;
+function snippet(m) {
+  if (!m) return 'изтрито съобщение';
+  const t = plain.get(m.id);
+  if (m.kind === 'img') return '📷 снимка' + (t ? ' · ' + t : '');
+  return t === undefined ? '🔒 нечетимо' : t;
+}
+function setReply(m) {
+  replyTo = m ? m.id : 0;
+  const bar = $('#replybar');
+  if (!m) { bar.hidden = true; return; }
+  const pr = profiles[m.who] || { name: '' };
+  $('#replytext').textContent = 'Отговор на ' + pr.name + ': ' + snippet(m).slice(0, 90);
+  bar.hidden = false;
+  $('#send textarea').focus();
+}
+
 function reactRow(m, mine) {
   const wrap = document.createElement('div'); wrap.className = 'rs';
   const counts = m.react || {};
@@ -763,9 +842,21 @@ function render(msgs) {
   for (const m of msgs) {
     const mine = m.who === CFG.role;
     const pr = profiles[m.who] || { name: '', emoji: '' };
-    const d = document.createElement('div'); d.className = 'msg' + (mine ? ' me' : '');
+    const d = document.createElement('div'); d.className = 'msg' + (mine ? ' me' : ''); d.id = 'm' + m.id;
     const b = document.createElement('div'); b.className = 'bub';
     const txt = plain.get(m.id);
+
+    if (m.reply) {
+      const src = msgs.find((x) => x.id === m.reply);
+      const q = document.createElement('div'); q.className = 'quote';
+      const pq = src ? (profiles[src.who] || { name: '' }).name + ': ' : '';
+      q.textContent = '↩ ' + pq + snippet(src).slice(0, 80);
+      if (src) q.addEventListener('click', () => {
+        const el = document.getElementById('m' + src.id);
+        if (el) { el.scrollIntoView({ block: 'center' }); el.animate([{ opacity: .4 }, { opacity: 1 }], 500); }
+      });
+      b.appendChild(q);
+    }
 
     if (m.kind === 'img') {
       b.classList.add('img');
@@ -774,9 +865,13 @@ function render(msgs) {
       b.appendChild(img);
       loadPhoto(m, img);
       if (txt) { const c = document.createElement('div'); c.className = 'cap'; c.textContent = txt; b.appendChild(c); }
-    } else if (txt === undefined) {
-      b.classList.add('bad'); b.textContent = '🔒 не може да се разчете с тази фраза';
-    } else b.textContent = txt;
+    } else {
+      /* в отделен възел, иначе textContent би изтрил цитата отгоре */
+      const t = document.createElement('div');
+      if (txt === undefined) { b.classList.add('bad'); t.textContent = '🔒 не може да се разчете с тази фраза'; }
+      else t.textContent = txt;
+      b.appendChild(t);
+    }
     d.appendChild(b);
 
     const meta = document.createElement('div'); meta.className = 'meta';
@@ -787,6 +882,10 @@ function render(msgs) {
       const f = document.createElement('span'); f.className = 'burn'; f.textContent = '🔥';
       f.title = 'Изгаря веднага щом бъде прочетено'; meta.appendChild(f);
     }
+    const rp = document.createElement('button');
+    rp.type = 'button'; rp.className = 'lnk'; rp.textContent = 'отговори';
+    rp.addEventListener('click', () => setReply(m));
+    meta.appendChild(rp);
     if (mine) {
       const t = document.createElement('span'); t.className = 'tick' + (m.read ? ' read' : '');
       t.textContent = m.read ? '✓✓' : (m.deliv ? '✓' : '·');
@@ -849,9 +948,10 @@ async function sendPhoto(file) {
     if (data.length > <?= CHAT_IMG_MAX ?>) { say('Снимката е твърде голяма дори след смаляване.'); return; }
     const ta = $('#send textarea');
     const cap = await seal(KEY, ta.value.trim());
-    const r = await post('send', { kind: 'img', ct: cap.ct, iv: cap.iv, data, fiv: b64(fiv), mime: 'image/jpeg', burn: burnOn ? '1' : '' });
+    const r = await post('send', { kind: 'img', ct: cap.ct, iv: cap.iv, data, fiv: b64(fiv),
+                                   mime: 'image/jpeg', burn: burnOn ? '1' : '', reply_to: replyTo || '' });
     if (!r.ok) { say(r.msg); return; }
-    ta.value = ''; setBurn(false); say(''); lastSig = ''; await tick();
+    ta.value = ''; setBurn(false); setReply(null); say(''); lastSig = ''; await tick();
   } catch (e) { say('Снимката не можа да се изпрати.'); }
 }
 
@@ -929,8 +1029,8 @@ function start() {
     const btn = sf.querySelector('button'); btn.disabled = true;
     try {
       const { iv, ct } = await seal(KEY, text);
-      const r = await post('send', { ct, iv, burn: burnOn ? '1' : '' });
-      if (r.ok) { ta.value = ''; setBurn(false); lastSig = ''; await tick(); } else say(r.msg);
+      const r = await post('send', { ct, iv, burn: burnOn ? '1' : '', reply_to: replyTo || '' });
+      if (r.ok) { ta.value = ''; setBurn(false); setReply(null); lastSig = ''; await tick(); } else say(r.msg);
     } catch (x) { say('Съобщението не можа да се заключи.'); }
     btn.disabled = false; ta.focus();
   });
@@ -1010,10 +1110,21 @@ if (CFG.role) {
     if (f) sendPhoto(f);
   });
   $('#vclose').addEventListener('click', () => { $('#viewer').hidden = true; $('#vimg').removeAttribute('src'); });
+  $('#replycancel').addEventListener('click', () => setReply(null));
+  $('#notme').addEventListener('click', () => {
+    try { localStorage.removeItem(WHO); } catch (x) {}
+    location.href = './?logout=1';
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!$('#viewer').hidden) { $('#viewer').hidden = true; $('#vimg').removeAttribute('src'); }
     else if (!$('#picker').hidden) $('#emojibtn').click();
+    else if (replyTo) setReply(null);
+  });
+  $('#passform').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await post('setpass', { password: e.target.password.value });
+    say(r.msg || ''); if (r.ok) e.target.reset();
   });
 
   $('#panic').addEventListener('click', async () => {
@@ -1031,30 +1142,18 @@ if (CFG.role) {
     say(r.msg || ''); if (r.ok) { lastSig = ''; tick(); }
   });
 
-  if (CFG.role === 'admin') {
-    const lf = $('#lockform');
-    lf.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      say('Правим ключа…');
-      const err = await applyLock(lf.pass.value, lf.pass2.value);
-      if (err) say(err); else lf.reset();
-    });
-    $('#keepform').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await post('keep', { keep: e.target.keep.value });
-      say(r.msg || ''); if (r.ok) { CFG.keepText = e.target.keep.selectedOptions[0].textContent; lastSig = ''; tick(); }
-    });
-    const sg = $('#setguest');
-    sg.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await post('setguest', { password: sg.password.value });
-      say(r.msg || ''); if (r.ok) sg.reset();
-    });
-    $('#revoke').addEventListener('click', async () => {
-      if (!confirm('Да изключа достъпа му? За да влезе пак, трябва нова парола.')) return;
-      say((await post('revoke', {})).msg || '');
-    });
-  }
+  const lf = $('#lockform');
+  lf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    say('Правим ключа…');
+    const err = await applyLock(lf.pass.value, lf.pass2.value);
+    if (err) say(err); else lf.reset();
+  });
+  $('#keepform').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await post('keep', { keep: e.target.keep.value });
+    say(r.msg || ''); if (r.ok) { CFG.keepText = e.target.keep.selectedOptions[0].textContent; lastSig = ''; tick(); }
+  });
   bootKey();
 }
 </script>
