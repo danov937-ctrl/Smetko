@@ -12,11 +12,13 @@ require __DIR__ . '/../api/lib.php';
 
 const CHAT_CT_MAX = 8000;        // знака шифрован текст (≈2000 знака обикновен)
 const CHAT_PLAIN_MAX = 1500;     // колкото позволяваме в полето за писане
+const CHAT_IMG_MAX = 4200000;    // знака шифрована снимка (≈3 MB)
+const CHAT_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const CHAT_ONLINE = 25;          // секунди без заявка → „не е на линия“
 const CHAT_TYPING = 7;           // секунди живот на „пише…“
 const CHAT_IDLE_LOGOUT = 900;    // 15 минути без пипане → изход
 const CHAT_TOKEN = 'SMETKO-ZAKLYUCHEN-KANAL-v1';
-const CHAT_SCHEMA = '3';
+const CHAT_SCHEMA = '4';
 
 /* Колко се пази съобщението СЛЕД като е прочетено. */
 const CHAT_KEEP_OPTS = [
@@ -42,8 +44,9 @@ $pdo = db();
 if (setting('chat_schema') !== CHAT_SCHEMA) {
     $pdo->exec('DROP TABLE IF EXISTS chat_messages');
     $pdo->exec('DROP TABLE IF EXISTS chat_reactions');
-    $pdo->exec('CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, ct TEXT NOT NULL, iv TEXT NOT NULL,
-                created_at TEXT NOT NULL, delivered_at TEXT, read_at TEXT)');
+    $pdo->exec("CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text',
+                ct TEXT NOT NULL, iv TEXT NOT NULL, fileid TEXT, fiv TEXT, mime TEXT, burn INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL, delivered_at TEXT, read_at TEXT)");
     $pdo->exec('CREATE TABLE chat_reactions (msg_id INTEGER NOT NULL, who TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg_id, who, emoji))');
     $pdo->exec('CREATE TABLE IF NOT EXISTS chat_presence (role TEXT PRIMARY KEY, last_seen TEXT, typing_until INTEGER DEFAULT 0)');
     set_setting('chat_schema', CHAT_SCHEMA);
@@ -89,12 +92,34 @@ function chat_lock(): ?array {
 function b64ok(string $s, int $max): bool {
     return $s !== '' && strlen($s) <= $max && (bool)preg_match('~^[A-Za-z0-9+/]+={0,2}$~', $s);
 }
-/* Трием прочетените (след периода на изчакване). Непрочетените остават. */
+/* Снимките не стоят в базата, а в папка извън сайта – там, където е и базата. */
+function chat_dir(): string {
+    $d = __DIR__ . '/../api/data/passion';
+    if (!is_dir($d)) @mkdir($d, 0750, true);
+    if (!file_exists($d . '/.htaccess')) @file_put_contents($d . '/.htaccess', "Require all denied\nDeny from all\n");
+    return $d;
+}
+/* Трие съобщения заедно с файловете и реакциите им. */
+function chat_drop(PDO $pdo, string $where = '1', array $args = []): void {
+    $st = $pdo->prepare('SELECT fileid FROM chat_messages WHERE fileid IS NOT NULL AND (' . $where . ')');
+    $st->execute($args);
+    foreach ($st as $r) {
+        $f = chat_dir() . '/' . preg_replace('~[^a-f0-9]~', '', (string)$r['fileid']) . '.bin';
+        if (is_file($f)) @unlink($f);
+    }
+    $pdo->prepare('DELETE FROM chat_reactions WHERE msg_id IN (SELECT id FROM chat_messages WHERE ' . $where . ')')->execute($args);
+    $pdo->prepare('DELETE FROM chat_messages WHERE ' . $where)->execute($args);
+}
+/* Трием прочетените (веднага, ако са „изгори след прочитане“). Непрочетените остават. */
 function chat_purge(PDO $pdo): void {
-    $keep = chat_keep();
-    $pdo->prepare('DELETE FROM chat_messages WHERE read_at IS NOT NULL AND read_at <= ?')
-        ->execute([gmdate('Y-m-d H:i:s', time() - $keep)]);
+    chat_drop($pdo, 'read_at IS NOT NULL AND (burn = 1 OR read_at <= ?)', [gmdate('Y-m-d H:i:s', time() - chat_keep())]);
     $pdo->exec('DELETE FROM chat_reactions WHERE msg_id NOT IN (SELECT id FROM chat_messages)');
+    if (random_int(1, 30) === 1) { // от време на време: файлове без съобщение
+        $live = array_column($pdo->query('SELECT fileid FROM chat_messages WHERE fileid IS NOT NULL')->fetchAll(), 'fileid');
+        foreach (glob(chat_dir() . '/*.bin') ?: [] as $f) {
+            if (!in_array(basename($f, '.bin'), $live, true)) @unlink($f);
+        }
+    }
 }
 function chat_touch(PDO $pdo, string $role): void {
     $pdo->prepare('INSERT INTO chat_presence(role, last_seen, typing_until) VALUES(?, ?, 0)
@@ -107,6 +132,10 @@ $role = chat_role();
 
 /* ---------------------------------------------------------------- действия */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    /* Ако PHP е отрязал заявката заради размер, $_POST е празен – иначе излиза подвеждащо „сесията изтече“. */
+    if (!$_POST && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        reply(['ok' => false, 'msg' => 'Снимката е твърде голяма за сървъра. Опитайте по-малка.'], 413);
+    }
     if (!hash_equals((string)$_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
         reply(['ok' => false, 'msg' => 'Сесията изтече. Презаредете страницата.'], 403);
     }
@@ -133,9 +162,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (too_many('chat_send', 90, 60)) reply(['ok' => false, 'msg' => 'Твърде бързо. Изчакайте малко.'], 429);
         $ct = (string)($_POST['ct'] ?? ''); $iv = (string)($_POST['iv'] ?? '');
         if (!b64ok($ct, CHAT_CT_MAX) || !b64ok($iv, 32)) reply(['ok' => false, 'msg' => 'Съобщението не можа да се заключи.'], 400);
+        $burn = !empty($_POST['burn']) ? 1 : 0;
+        $kind = ($_POST['kind'] ?? '') === 'img' ? 'img' : 'text';
+        $fileid = $fiv = $mime = null;
+
+        if ($kind === 'img') {
+            $data = (string)($_POST['data'] ?? '');
+            $fiv = (string)($_POST['fiv'] ?? '');
+            $mime = (string)($_POST['mime'] ?? '');
+            if (!b64ok($data, CHAT_IMG_MAX) || !b64ok($fiv, 32) || !in_array($mime, CHAT_MIME, true)) {
+                reply(['ok' => false, 'msg' => 'Снимката не можа да се заключи.'], 400);
+            }
+            $fileid = bin2hex(random_bytes(16));
+            if (@file_put_contents(chat_dir() . '/' . $fileid . '.bin', $data, LOCK_EX) === false) {
+                reply(['ok' => false, 'msg' => 'Снимката не можа да се запише на сървъра.'], 500);
+            }
+        }
         note_attempt('chat_send');
-        $pdo->prepare('INSERT INTO chat_messages(who, ct, iv, created_at) VALUES(?, ?, ?, ?)')
-            ->execute([$role, $ct, $iv, gmdate('Y-m-d H:i:s')]);
+        $pdo->prepare('INSERT INTO chat_messages(who, kind, ct, iv, fileid, fiv, mime, burn, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$role, $kind, $ct, $iv, $fileid, $fiv, $mime, $burn, gmdate('Y-m-d H:i:s')]);
         chat_touch($pdo, $role);
         reply(['ok' => true, 'id' => (int)$pdo->lastInsertId()]);
     }
@@ -175,16 +220,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'del') {
-        $id = (int)($_POST['id'] ?? 0);
-        $pdo->prepare('DELETE FROM chat_messages WHERE id = ? AND who = ?')->execute([$id, $role]);
-        $pdo->prepare('DELETE FROM chat_reactions WHERE msg_id = ?')->execute([$id]);
+        chat_drop($pdo, 'id = ? AND who = ?', [(int)($_POST['id'] ?? 0), $role]);
         reply(['ok' => true]);
     }
 
     /* Паникбутонът е и за двамата: изтрива всичко веднага. */
     if ($action === 'panic') {
-        $pdo->exec('DELETE FROM chat_messages');
-        $pdo->exec('DELETE FROM chat_reactions');
+        chat_drop($pdo);
         reply(['ok' => true, 'msg' => 'Каналът е изчистен.']);
     }
 
@@ -206,7 +248,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!b64ok($salt, 64) || !b64ok($iv, 32) || !b64ok($ct, 512)) reply(['ok' => false, 'msg' => 'Ключът не можа да се запише.'], 400);
         set_setting('chat_lock', json_encode(['salt' => $salt, 'iv' => $iv, 'ct' => $ct]));
         /* Старите съобщения са заключени със стария ключ – никой не може да ги чете. */
-        $pdo->exec('DELETE FROM chat_messages'); $pdo->exec('DELETE FROM chat_reactions');
+        chat_drop($pdo);
         reply(['ok' => true, 'msg' => 'Тайната фраза е зададена. Кажете я на другия лично, не тук.']);
     }
     if ($action === 'keep') {
@@ -236,6 +278,20 @@ if (isset($_GET['logout'])) {
     exit;
 }
 
+/* Шифрованата снимка – само на влязъл човек и само ако има съобщение за нея. */
+if (isset($_GET['file'])) {
+    if ($role === null) { http_response_code(401); exit; }
+    $id = (string)preg_replace('~[^a-f0-9]~', '', (string)$_GET['file']);
+    $st = $pdo->prepare('SELECT 1 FROM chat_messages WHERE fileid = ?');
+    $st->execute([$id]);
+    $f = chat_dir() . '/' . $id . '.bin';
+    if (strlen($id) !== 32 || !$st->fetchColumn() || !is_file($f)) { http_response_code(404); exit; }
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Length: ' . filesize($f));
+    readfile($f);
+    exit;
+}
+
 /* ---------------------------------------------------------------- потокът */
 if (isset($_GET['feed'])) {
     if ($role === null) reply(['ok' => false, 'msg' => 'Влезте първо.'], 401);
@@ -245,7 +301,8 @@ if (isset($_GET['feed'])) {
     $pdo->prepare('UPDATE chat_messages SET delivered_at = ? WHERE who = ? AND delivered_at IS NULL')
         ->execute([gmdate('Y-m-d H:i:s'), $other]);
 
-    $rows = array_reverse($pdo->query('SELECT id, who, ct, iv, created_at, delivered_at, read_at FROM chat_messages ORDER BY id DESC LIMIT 400')->fetchAll());
+    $rows = array_reverse($pdo->query('SELECT id, who, kind, ct, iv, fileid, fiv, mime, burn, created_at, delivered_at, read_at
+                                       FROM chat_messages ORDER BY id DESC LIMIT 400')->fetchAll());
     $react = [];
     foreach ($pdo->query('SELECT msg_id, who, emoji FROM chat_reactions') as $r) {
         $react[(int)$r['msg_id']][$r['emoji']][] = $r['who'];
@@ -261,7 +318,8 @@ if (isset($_GET['feed'])) {
         'other' => ['online' => $seen > 0 && time() - $seen <= CHAT_ONLINE, 'last' => $p['last_seen'],
                     'typing' => (int)$p['typing_until'] > time()],
         'msgs' => array_map(fn($r) => [
-            'id' => (int)$r['id'], 'who' => $r['who'], 'ct' => $r['ct'], 'iv' => $r['iv'],
+            'id' => (int)$r['id'], 'who' => $r['who'], 'kind' => $r['kind'], 'ct' => $r['ct'], 'iv' => $r['iv'],
+            'file' => $r['fileid'], 'fiv' => $r['fiv'], 'mime' => $r['mime'], 'burn' => (int)$r['burn'],
             'at' => $r['created_at'], 'deliv' => $r['delivered_at'], 'read' => $r['read_at'],
             'react' => $react[(int)$r['id']] ?? new stdClass(),
         ], $rows),
@@ -399,9 +457,6 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
         </div>
         <button>Запиши профила</button>
       </form>
-      <div class="row">
-        <button class="ghost sm" type="button" id="soundbtn">🔔 Звук: вкл.</button>
-      </div>
     </div>
   </details>
 
@@ -440,15 +495,33 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
   <?php endif; ?>
 
   <main id="log" aria-live="polite"></main>
+  <div id="drop">Пуснете снимката тук</div>
   <p id="status" role="status"></p>
+  <div id="picker" hidden></div>
   <form id="send">
-    <textarea name="body" rows="2" maxlength="<?= CHAT_PLAIN_MAX ?>" placeholder="Съобщение…" required></textarea>
+    <div class="tools">
+      <button type="button" class="tool" id="emojibtn" title="Емотиконки" aria-expanded="false">🙂</button>
+      <button type="button" class="tool" id="filebtn" title="Снимка">📎</button>
+      <button type="button" class="tool" id="burnbtn" title="Изгори веднага след прочитане" aria-pressed="false">🔥</button>
+    </div>
+    <textarea name="body" rows="2" maxlength="<?= CHAT_PLAIN_MAX ?>" placeholder="Съобщение…"></textarea>
     <button>Изпрати</button>
+    <input type="file" id="file" accept="image/*" hidden>
   </form>
   <p class="note">
-    <span>🔒 Съобщенията се заключват в браузъра. Сървърът пази само неразбираем текст.</span>
+    <span>🔒 Съобщенията и снимките се заключват в браузъра. Сървърът пази само неразбираем текст.</span>
     <span id="keepnote"></span>
   </p>
+
+  <div class="cover" id="viewer" hidden>
+    <div class="vwrap">
+      <img id="vimg" alt="">
+      <div class="vbar">
+        <a id="vsave" download="snimka.jpg">Запази</a>
+        <button type="button" class="ghost sm" id="vclose">Затвори</button>
+      </div>
+    </div>
+  </div>
 
   <div class="cover" id="unlock" hidden>
     <div class="card">

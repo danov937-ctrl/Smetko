@@ -1,12 +1,12 @@
 /* Сметко — Service Worker: офлайн игра и бързо зареждане.
    При всяка промяна на файловете увеличете VERSION, за да се обнови кешът. */
-const VERSION = 'smetko-v68';
+const VERSION = 'smetko-v69';
 const CORE = [
   '/', '/game.html', '/achievements.html', '/pricing.html', '/about.html', '/uchilishta.html', '/rabotni-listove.html',
   '/kod.html', '/klasaciya.html', '/liga.html', '/otchet.html', '/za-nas.html', '/novini.html', '/vhod.html', '/registracia.html', '/profil.html', '/tablo.html', '/matematika-1-klas.html', '/matematika-2-klas.html', '/matematika-3-klas.html', '/matematika-4-klas.html', '/404.html',
-  '/css/style.css?v=68', '/css/animations.css?v=68',
-  '/js/owl.js?v=68', '/js/gamification.js?v=68', '/js/audio.js?v=68', '/js/math-engine.js?v=68', '/js/lesson-map.js?v=68', '/js/textbooks.js?v=68',
-  '/js/access.js?v=68', '/js/account.js?v=68', '/js/app.js?v=68', '/js/a11y.js?v=68', '/js/wardrobe.js?v=68', '/js/game.js?v=68', '/js/achievements.js?v=68', '/js/tools.js?v=68', '/js/league.js?v=68', '/js/report.js?v=68', '/js/homework.js?v=68', '/js/tablo.js?v=68', '/js/challenge.js?v=68', '/js/quiz.js?v=68', '/tablica-za-umnozhenie.html', '/testove-po-matematika.html',
+  '/css/style.css?v=69', '/css/animations.css?v=69',
+  '/js/owl.js?v=69', '/js/gamification.js?v=69', '/js/audio.js?v=69', '/js/math-engine.js?v=69', '/js/lesson-map.js?v=69', '/js/textbooks.js?v=69',
+  '/js/access.js?v=69', '/js/account.js?v=69', '/js/app.js?v=69', '/js/a11y.js?v=69', '/js/wardrobe.js?v=69', '/js/game.js?v=69', '/js/achievements.js?v=69', '/js/tools.js?v=69', '/js/league.js?v=69', '/js/report.js?v=69', '/js/homework.js?v=69', '/js/tablo.js?v=69', '/js/challenge.js?v=69', '/js/quiz.js?v=69', '/tablica-za-umnozhenie.html', '/testove-po-matematika.html',
   '/assets/images/landscape.svg', '/assets/fonts/nunito.woff', '/assets/icons/favicon.svg', '/assets/icons/icon-192.png', '/manifest.json'
 ];
 
@@ -29,7 +29,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  if (url.pathname.indexOf('/api/') === 0 || url.pathname.indexOf('/admin') === 0) return; // никога не кеширай сървърните части
+  // никога не кеширай сървърните части; /passion е личен канал – не се кешира и не работи офлайн
+  if (url.pathname.indexOf('/api/') === 0 || url.pathname.indexOf('/admin') === 0 || url.pathname.indexOf('/passion') === 0) return;
 
   // HTML: първо мрежата (свежо съдържание), при липса на интернет — кеша
   if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
