@@ -9,7 +9,7 @@ const CHAT_TTL = 3 * 3600; // три часа
 const CHAT_MAX = 1000;     // знака на съобщение
 
 session_name('smetko_chat');
-session_set_cookie_params(['lifetime' => 0, 'path' => '/chat/', 'secure' => !empty($_SERVER['HTTPS']), 'httponly' => true, 'samesite' => 'Strict']);
+session_set_cookie_params(['lifetime' => 0, 'path' => '/passion/', 'secure' => !empty($_SERVER['HTTPS']), 'httponly' => true, 'samesite' => 'Strict']);
 session_start();
 header('X-Robots-Tag: noindex, nofollow, noarchive');
 header('X-Frame-Options: DENY');
