@@ -5,8 +5,8 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
-  var MODE_NAMES = { quick: 'Бързо сметни', adventure: 'Приключение', practice: 'Тренировка', challenge: 'Предизвикателство', homework: 'Домашна', daily: 'Задача на деня' };
-  function fixed(m) { return m === 'adventure' || m === 'homework' || m === 'daily'; } // с точен брой задачи
+  var MODE_NAMES = { quick: 'Бързо сметни', adventure: 'Приключение', practice: 'Тренировка', challenge: 'Предизвикателство', homework: 'Домашна', daily: 'Задача на деня', review: 'Моите грешки' };
+  function fixed(m) { return m === 'adventure' || m === 'homework' || m === 'daily' || m === 'review'; } // с точен брой задачи
   function timed(m) { return m === 'quick' || m === 'challenge'; }
   // помощни настройки (СОП) – js/a11y.js
   function ax(k) { return !!(S.A11y && S.A11y.on(k)); }
@@ -67,12 +67,33 @@
     box.innerHTML = S.DayTask.card(); if (S.Wardrobe) S.Wardrobe.badge();
   }
   function startDaily() { A.unlock(); A.click(); startPlay({ mode: 'daily', topic: 'mix', level: 2 }); }
+
+  /* Повторение на сбърканите задачи – задачите идват от грешкарника, не се измислят наново. */
+  function startReview() {
+    var M = S.Mistakes;
+    if (!M) return;
+    var q = M.take(M.PER_SESSION);
+    if (!q.length) { S.toast('Нямаш задачи за повторение. 👏'); return; }
+    startPlay({ mode: 'review', topic: 'mix', level: 1, queue: q, title: q.length + ' ' + (q.length === 1 ? 'задача' : 'задачи') });
+  }
+
+  /* Бутонът „Моите грешки“ се показва само когато има какво да се повтаря. */
+  function renderReviewBtn() {
+    var b = $('#rev-btn'), M = S.Mistakes;
+    if (!b || !M) return;
+    var n = M.dueCount(), total = M.count();
+    b.hidden = n === 0;
+    if (n === 0) { if (st.mode === 'review') { st.mode = 'practice'; } return; }
+    var sub = $('#rev-sub');
+    if (sub) sub.textContent = n + (n === 1 ? ' задача' : ' задачи') + (total > n ? ' от ' + total : '');
+  }
   function renderSetup() {
     renderDayTask();
+    renderReviewBtn();
     $$('.grade-tab').forEach(function (b) { b.setAttribute('aria-pressed', +b.dataset.g === st.grade ? 'true' : 'false'); });
     $$('.mode-btn').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.mode === st.mode ? 'true' : 'false'); });
     var wrap = $('#topic-wrap'), chips = $('#topic-chips');
-    wrap.hidden = st.mode === 'adventure' || st.mode === 'challenge';
+    wrap.hidden = st.mode === 'adventure' || st.mode === 'challenge' || st.mode === 'review';
     var chb = $('#ch-box');
     if (chb) {
       chb.hidden = st.mode !== 'challenge';
@@ -260,7 +281,8 @@
     var mode = opts.mode || st.mode;
     play = {
       mode: mode, grade: st.grade, topic: opts.topic || st.topic || 'mix', level: opts.level || 1,
-      missionIdx: opts.missionIdx, title: opts.title, book: opts.book, mission: opts.mission, key: advKey(), hw: opts.hw, total: mode === 'daily' ? 5 : mode === 'adventure' ? (ax('short') ? Math.min(5, S.config.questionsPerMission) : S.config.questionsPerMission) : mode === 'homework' ? opts.hw.count : 0,
+      missionIdx: opts.missionIdx, title: opts.title, book: opts.book, mission: opts.mission, key: advKey(), hw: opts.hw, total: mode === 'daily' ? 5 : mode === 'adventure' ? (ax('short') ? Math.min(5, S.config.questionsPerMission) : S.config.questionsPerMission) : mode === 'homework' ? opts.hw.count : mode === 'review' ? (opts.queue || []).length : 0,
+      queue: opts.queue || null,
       idx: 0, correct: 0, wrong: 0, streak: 0, wrongStreak: 0, input: '', busy: false, waitNext: false,
       timeLeft: S.config.quickSeconds, task: null, lastQ: ''
     };
@@ -312,6 +334,10 @@
   function nextQuestion() {
     if (!play) return;
     var t, tries = 0;
+    if (play.mode === 'review') {
+      t = play.queue && play.queue[play.idx];
+      if (!t) { finish(); return; }   // свършиха задачите за повторение
+    } else
     do { t = st.skill ? E.generateSkill(play.grade, st.skill, play.level) : (play.mission && play.mission[1]) ? E.generateFrom(play.grade, play.mission[1], play.level) : E.generate(play.grade, play.topic, play.level); tries++; } while (t.q === play.lastQ && tries < 6);
     if (S.A11y) { if (ax('choices')) S.A11y.toChoices(t); if (ax('dots')) S.A11y.addDots(t); }
     play.task = t; S._task = t; play.lastQ = t.q; play.input = ''; play.busy = false; play.waitNext = false; play.tried = false; play.qStart = Date.now();
@@ -408,6 +434,11 @@
     var res = G.answer({ correct: ok, topic: t.topic, table: t.table, mode: play.mode, grade: play.grade, ms: ms, skill: t.skill });
     var qc = $('#qcard'), ex = $('#explain');
     if (t.kind === 'choice') $$('#choices .key').forEach(function (b) { var v = b.getAttribute('data-k'); if (v === String(t.answer)) b.classList.add('right'); else if (v === play.input) b.classList.add('wrong'); });
+    /* Грешкарник: помним сбърканото, а при повторение отчитаме дали се е научило. */
+    if (S.Mistakes) {
+      if (play.mode === 'review' && t._mid) { if (ok) S.Mistakes.pass(t._mid); else S.Mistakes.fail(t._mid); }
+      else if (!ok && play.mode !== 'challenge') S.Mistakes.add(t, play.grade, play.level);
+    }
     if (ok) {
       play.correct++; play.streak++; play.wrongStreak = 0;
       qc.classList.add('ok');
@@ -631,7 +662,10 @@
     $('#book-select').addEventListener('change', function (e) { var s2 = G.state; s2.books = s2.books || {}; s2.books[st.grade] = e.target.value; G.save(); A.click(); });
     $('#start-btn').addEventListener('click', function () {
       A.unlock(); A.click(); setURL();
-      if (st.mode === 'adventure') renderMap(); else if (st.mode === 'challenge') startChallenge(); else startPlay();
+      if (st.mode === 'adventure') renderMap();
+      else if (st.mode === 'challenge') startChallenge();
+      else if (st.mode === 'review') startReview();
+      else startPlay();
     });
     $('#map-back').addEventListener('click', function () { A.click(); renderSetup(); show('screen-setup'); });
     $('#exit-btn').addEventListener('click', exitPlay);

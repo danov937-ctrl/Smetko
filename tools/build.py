@@ -289,6 +289,7 @@ game = head('Математически игри онлайн за 1.–4. кл�
         <button class="mode-btn" data-mode="quick"><span class="m-ico">⚡</span><b>Бързо сметни</b><small>60 секунди, нов рекорд</small></button>
         <button class="mode-btn" data-mode="practice"><span class="m-ico">🧘</span><b>Тренировка</b><small>Без часовник</small></button>
         <button class="mode-btn" data-mode="challenge"><span class="m-ico">🥇</span><b>Предизвикателство</b><small>Тема на седмицата</small></button>
+        <button class="mode-btn rev" data-mode="review" id="rev-btn" hidden><span class="m-ico">🎯</span><b>Моите грешки</b><small id="rev-sub">Повтори сбърканото</small></button>
       </div>
       <div id="ch-box" class="ch-card ch-in" hidden></div>
       <div id="book-wrap" class="book-wrap">
@@ -345,7 +346,7 @@ game = head('Математически игри онлайн за 1.–4. кл�
   <div class="game-wrap"><div class="panel result" id="result"></div></div>
 </section>
 </main>
-''' + scripts(['js/math-engine.js', 'js/lesson-map.js', 'js/textbooks.js', 'js/challenge.js', 'js/homework.js', 'js/a11y.js', 'js/wardrobe.js', 'js/game.js'])
+''' + scripts(['js/math-engine.js', 'js/lesson-map.js', 'js/textbooks.js', 'js/challenge.js', 'js/homework.js', 'js/a11y.js', 'js/wardrobe.js', 'js/mistakes.js', 'js/game.js'])
 write('game.html', game)
 
 # ================= class pages =================

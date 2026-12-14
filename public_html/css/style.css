@@ -2051,6 +2051,10 @@ input.sw:disabled { cursor: default; opacity: .75; }
 .ac-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 20px; }
 .ac-bar label { font-weight: 800; color: var(--navy); display: flex; align-items: center; gap: 8px; }
 .ac-bar .hint { margin: 0; }
+/* „Моите грешки“ – личи, че е различно от останалите режими, без да крещи */
+.mode-btn.rev { border-color: var(--orange); background: #FFF6EC; }
+.mode-btn.rev[aria-pressed="true"] { background: var(--orange); }
+
 /* minmax(0, …), защото 1fr не се смалява под съдържанието и на тесен телефон календарът излизаше встрани */
 .ac-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; max-width: 700px; }
 @media (min-width: 620px) { .ac-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
