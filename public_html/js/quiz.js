@@ -108,16 +108,23 @@
     return list;
   }
 
+  /* Бутон „прочети задачата“ – същият глас и същият превод на знаците като в играта. */
+  function sayBtn(i) {
+    var A = S.A11y;
+    if (!A || !A.canSpeak) return '';
+    return '<button type="button" class="qz-say" data-say="' + i + '" aria-label="Прочети задача ' + (i + 1) + ' на глас" title="Прочети на глас">🔈</button>';
+  }
+
   function qHTML(t, i) {
     var inp;
     if (t.kind === 'choice') {
       var ch = t.choices.map(function (c) { var v = typeof c === 'object' ? c.v : c, h = typeof c === 'object' ? c.html : esc(c); return '<button type="button" class="qz-ch" data-v="' + esc(v) + '">' + h + '</button>'; }).join('');
       inp = t.mc ? '<span class="qz-blank">?</span>' : '<span class="qz-blank">?</span>';
-      return '<li class="qz-q" data-i="' + i + '">' + planTag(t) + '<div class="qz-text">' + t.q.replace('{?}', inp) + '</div>' + (t.figure ? '<div class="qz-fig">' + t.figure + '</div>' : '') + '<div class="qz-chs' + (t.mc ? ' mc' : '') + '">' + ch + '</div><div class="qz-fb" aria-live="polite"></div></li>';
+      return '<li class="qz-q" data-i="' + i + '">' + planTag(t) + sayBtn(i) + '<div class="qz-text">' + t.q.replace('{?}', inp) + '</div>' + (t.figure ? '<div class="qz-fig">' + t.figure + '</div>' : '') + '<div class="qz-chs' + (t.mc ? ' mc' : '') + '">' + ch + '</div><div class="qz-fb" aria-live="polite"></div></li>';
     }
     inp = '<input class="qz-in" inputmode="numeric" autocomplete="off" aria-label="Отговор на задача ' + (i + 1) + '" maxlength="9">';
     var q = t.q.indexOf('{?}') >= 0 ? t.q.replace('{?}', inp) : t.q + ' ' + inp;
-    return '<li class="qz-q" data-i="' + i + '">' + planTag(t) + '<div class="qz-text">' + q + '</div>' + (t.figure ? '<div class="qz-fig">' + t.figure + '</div>' : '') + '<div class="qz-fb" aria-live="polite"></div></li>';
+    return '<li class="qz-q" data-i="' + i + '">' + planTag(t) + sayBtn(i) + '<div class="qz-text">' + q + '</div>' + (t.figure ? '<div class="qz-fig">' + t.figure + '</div>' : '') + '<div class="qz-fb" aria-live="polite"></div></li>';
   }
   function planTag(t) {
     if (!t.plan) return '';
@@ -184,6 +191,15 @@
       el.querySelector('.qz-check').disabled = true;
       var first = el.querySelector('.qz-q.bad'); (first || box).scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    /* четене на глас – по задача, по желание (не само за деца със СОП) */
+    el.querySelectorAll('.qz-say').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var A = S.A11y, t = tasks[+b.dataset.say];
+        if (!A || !t) return;
+        A.stop();
+        A.speak(A.taskText(t));
+      });
+    });
     el.querySelector('.qz-check').addEventListener('click', check);
     el.querySelector('.qz-new').addEventListener('click', function () { if (timer) clearInterval(timer); play(el); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     if (left) {

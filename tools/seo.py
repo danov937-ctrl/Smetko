@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 subprocess.run(['node', os.path.join(HERE, 'examples.js')], check=True, stdout=subprocess.DEVNULL)
 EX = json.load(open(os.path.join(HERE, 'examples.json'), encoding='utf-8'))
 TODAY = datetime.date.today().isoformat()
-QZ_JS = ['js/facts.js', 'js/math-engine.js', 'js/quiz.js']
+QZ_JS = ['js/a11y.js', 'js/facts.js', 'js/math-engine.js', 'js/quiz.js']
 
 GRADE_TOPICS = {1: ['g1t1', 'g1t2', 'g1t3', 'g1t4', 'g1t5', 'g1t6'], 2: ['g2t1', 'g2t2', 'g2t3', 'g2t4'],
                 3: ['g3t1', 'g3t2', 'g3t3', 'g3t4', 'g3t5'], 4: ['g4t1', 'g4t2', 'g4t3', 'g4t4', 'g4t5', 'g4t6', 'g4t7']}

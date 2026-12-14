@@ -2051,6 +2051,15 @@ input.sw:disabled { cursor: default; opacity: .75; }
 .ac-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 20px; }
 .ac-bar label { font-weight: 800; color: var(--navy); display: flex; align-items: center; gap: 8px; }
 .ac-bar .hint { margin: 0; }
+/* Бутонът „прочети задачата“ в тестовете по страниците */
+.qz-q { position: relative; }
+.qz-say { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  border: 2px solid var(--line); background: #fff; font-size: 1rem; cursor: pointer; line-height: 1; }
+.qz-say:hover { border-color: var(--sky); }
+.qz-say:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+.qz-q .qz-text { padding-right: 44px; }
+@media print { .qz-say { display: none; } }
+
 /* Трудните факти от таблицата */
 #weak-facts:empty { display: none; }
 .wf-box { margin-bottom: 16px; }

@@ -1520,7 +1520,7 @@ ge = head('Геометрия за 1.–4. клас: фигури, ъгли, о�
   </div>
 </section>
 </main>
-""" + FOOTER + scripts(['js/facts.js', 'js/math-engine.js', 'js/quiz.js'])
+""" + FOOTER + scripts(['js/a11y.js', 'js/facts.js', 'js/math-engine.js', 'js/quiz.js'])
 write('geometria.html', ge)
 
 # ================= числова ос =================

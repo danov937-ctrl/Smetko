@@ -1,12 +1,12 @@
 /* Сметко — Service Worker: офлайн игра и бързо зареждане.
    При всяка промяна на файловете увеличете VERSION, за да се обнови кешът. */
-const VERSION = 'smetko-v71';
+const VERSION = 'smetko-v72';
 const CORE = [
   '/', '/game.html', '/achievements.html', '/pricing.html', '/about.html', '/uchilishta.html', '/rabotni-listove.html',
   '/kod.html', '/klasaciya.html', '/liga.html', '/otchet.html', '/za-nas.html', '/novini.html', '/vhod.html', '/registracia.html', '/profil.html', '/tablo.html', '/matematika-1-klas.html', '/matematika-2-klas.html', '/matematika-3-klas.html', '/matematika-4-klas.html', '/404.html',
-  '/css/style.css?v=71', '/css/animations.css?v=71',
-  '/js/owl.js?v=71', '/js/gamification.js?v=71', '/js/audio.js?v=71', '/js/math-engine.js?v=71', '/js/lesson-map.js?v=71', '/js/textbooks.js?v=71',
-  '/js/access.js?v=71', '/js/account.js?v=71', '/js/app.js?v=71', '/js/a11y.js?v=71', '/js/wardrobe.js?v=71', '/js/game.js?v=71', '/js/achievements.js?v=71', '/js/tools.js?v=71', '/js/league.js?v=71', '/js/report.js?v=71', '/js/homework.js?v=71', '/js/tablo.js?v=71', '/js/challenge.js?v=71', '/js/quiz.js?v=71', '/tablica-za-umnozhenie.html', '/testove-po-matematika.html',
+  '/css/style.css?v=72', '/css/animations.css?v=72',
+  '/js/owl.js?v=72', '/js/gamification.js?v=72', '/js/audio.js?v=72', '/js/math-engine.js?v=72', '/js/lesson-map.js?v=72', '/js/textbooks.js?v=72',
+  '/js/access.js?v=72', '/js/account.js?v=72', '/js/app.js?v=72', '/js/a11y.js?v=72', '/js/wardrobe.js?v=72', '/js/game.js?v=72', '/js/achievements.js?v=72', '/js/tools.js?v=72', '/js/league.js?v=72', '/js/report.js?v=72', '/js/homework.js?v=72', '/js/tablo.js?v=72', '/js/challenge.js?v=72', '/js/quiz.js?v=72', '/tablica-za-umnozhenie.html', '/testove-po-matematika.html',
   '/assets/images/landscape.svg', '/assets/fonts/nunito.woff', '/assets/icons/favicon.svg', '/assets/icons/icon-192.png', '/manifest.json'
 ];
 
