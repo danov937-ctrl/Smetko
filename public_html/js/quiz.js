@@ -180,12 +180,37 @@
         li.querySelector('.qz-fb').innerHTML = good ? '✓ Вярно' : '✗ ' + (v ? 'Не е вярно. ' : 'Без отговор. ') + 'Решение: <b>' + t.full + '</b>';
         li.querySelectorAll('input,button').forEach(function (x) { x.disabled = true; });
       });
+      /* Карта по областите на изпита: не само колко точки, а коя област куца. */
+      var areas = {}, order = [];
+      el.querySelectorAll('.qz-q').forEach(function (li) {
+        var t = tasks[+li.dataset.i];
+        if (!t.plan || !t.plan.area) return;
+        var a = t.plan.area;
+        if (!areas[a]) { areas[a] = { n: 0, ok: 0 }; order.push(a); }
+        areas[a].n++;
+        if (li.classList.contains('ok')) areas[a].ok++;
+      });
+      var map = '';
+      if (order.length > 1) {
+        var worst = order.slice().sort(function (x, y) { return areas[x].ok / areas[x].n - areas[y].ok / areas[y].n; })[0];
+        map = '<div class="qz-map"><h4>По областите на изпита</h4><ul>';
+        order.forEach(function (a) {
+          var r = areas[a], p = Math.round(r.ok / r.n * 100);
+          map += '<li' + (a === worst && r.ok < r.n ? ' class="low"' : '') + '><span class="qm-name">' + esc(a) + '</span>'
+            + '<span class="qm-bar"><i style="width:' + p + '%"></i></span>'
+            + '<span class="qm-num">' + r.ok + ' от ' + r.n + '</span></li>';
+        });
+        map += '</ul>';
+        if (areas[worst].ok < areas[worst].n) map += '<p class="qm-tip">Най-слабо върви <b>' + esc(worst) + '</b> – започнете оттам.</p>';
+        map += '</div>';
+      }
+
       var pct = Math.round(ok / tasks.length * 100), stars = pct >= 90 ? 3 : pct >= 70 ? 2 : pct >= 40 ? 1 : 0;
       el.querySelector('.qz-score').innerHTML = '<b>' + ok + ' от ' + tasks.length + '</b> верни (' + pct + '%)';
       var box = el.querySelector('.qz-done');
       box.hidden = false;
       box.innerHTML = '<div class="qz-stars" aria-label="' + stars + ' звезди">' + [1, 2, 3].map(function (i) { return '<span class="' + (i <= stars ? 'on' : '') + '">★</span>'; }).join('') + '</div>' +
-        '<p>' + (stars === 3 ? 'Браво! Отличен резултат! 🎉' : stars === 2 ? 'Много добре! Още малко упражнение и ще е отлично.' : stars === 1 ? 'Добро начало! Прегледай решенията и опитай пак.' : 'Нищо страшно – прегледай решенията и опитай отново.') + '</p>' +
+        '<p>' + (stars === 3 ? 'Браво! Отличен резултат! 🎉' : stars === 2 ? 'Много добре! Още малко упражнение и ще е отлично.' : stars === 1 ? 'Добро начало! Прегледай решенията и опитай пак.' : 'Нищо страшно – прегледай решенията и опитай отново.') + '</p>' + map +
         '<p class="qz-cta"><a class="btn btn-lg" href="' + esc(cta) + '">🎮 Упражнявай като игра в Сметко</a></p>';
       if (S.track) S.track('quiz_complete', { quiz: d.title || '', score: pct });
       el.querySelector('.qz-check').disabled = true;
