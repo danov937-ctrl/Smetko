@@ -18,10 +18,16 @@
 
   // таблица за умножение с избрани числа
   function mulTask(nums, kind) {
-    var a = nums[rnd(0, nums.length - 1)], b = rnd(1, 10), p = a * b, k = kind === 'both' ? (Math.random() < .6 ? 'mul' : 'div') : kind;
-    if (k === 'div') return { q: p + ' : ' + a + ' = {?}', answer: b, kind: 'number', full: p + ' : ' + a + ' = ' + b };
-    return Math.random() < .5 ? { q: a + ' · ' + b + ' = {?}', answer: p, kind: 'number', full: a + ' · ' + b + ' = ' + p }
+    /* Изборът е с уклон към фактите, които детето бърка – не е чиста случайност. */
+    var a, b;
+    if (S.Facts) { var c = S.Facts.pick(nums, 10); a = c[0]; b = c[1]; }
+    else { a = nums[rnd(0, nums.length - 1)]; b = rnd(1, 10); }
+    var p = a * b, k = kind === 'both' ? (Math.random() < .6 ? 'mul' : 'div') : kind, t;
+    if (k === 'div') t = { q: p + ' : ' + a + ' = {?}', answer: b, kind: 'number', full: p + ' : ' + a + ' = ' + b };
+    else t = Math.random() < .5 ? { q: a + ' · ' + b + ' = {?}', answer: p, kind: 'number', full: a + ' · ' + b + ' = ' + p }
       : { q: b + ' · ' + a + ' = {?}', answer: p, kind: 'number', full: b + ' · ' + a + ' = ' + p };
+    t.fa = a; t.fb = b;
+    return t;
   }
   // 4 възможни отговора за задача с число
   function toMC(t) {
@@ -161,6 +167,8 @@
       el.querySelectorAll('.qz-q').forEach(function (li) {
         var t = tasks[+li.dataset.i], v = li.dataset.v, good = E().check(t, v);
         if (good) ok++;
+        /* таблицата: помним кой точно факт куца, за да излиза по-често (js/facts.js) */
+        if (S.Facts && t.fa != null) S.Facts.note(t.fa, t.fb, !!good);
         li.classList.add(good ? 'ok' : 'bad');
         li.querySelector('.qz-fb').innerHTML = good ? '✓ Вярно' : '✗ ' + (v ? 'Не е вярно. ' : 'Без отговор. ') + 'Решение: <b>' + t.full + '</b>';
         li.querySelectorAll('input,button').forEach(function (x) { x.disabled = true; });

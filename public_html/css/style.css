@@ -2051,6 +2051,16 @@ input.sw:disabled { cursor: default; opacity: .75; }
 .ac-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 20px; }
 .ac-bar label { font-weight: 800; color: var(--navy); display: flex; align-items: center; gap: 8px; }
 .ac-bar .hint { margin: 0; }
+/* Трудните факти от таблицата */
+#weak-facts:empty { display: none; }
+.wf-box { margin-bottom: 16px; }
+.wf-h { margin: 0 0 10px; font-size: 1.05rem; }
+.wf-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.wf-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 7px 13px; border-radius: 999px;
+  background: #FFF1E6; border: 2px solid var(--orange); font-weight: 900; color: var(--navy); }
+.wf-chip small { font-weight: 700; opacity: .65; }
+.wf-note, .wf-none { margin: 10px 0 0; font-size: .9rem; color: #4A5A7A; }
+
 /* „Моите грешки“ – личи, че е различно от останалите режими, без да крещи */
 .mode-btn.rev { border-color: var(--orange); background: #FFF6EC; }
 .mode-btn.rev[aria-pressed="true"] { background: var(--orange); }

@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 subprocess.run(['node', os.path.join(HERE, 'examples.js')], check=True, stdout=subprocess.DEVNULL)
 EX = json.load(open(os.path.join(HERE, 'examples.json'), encoding='utf-8'))
 TODAY = datetime.date.today().isoformat()
-QZ_JS = ['js/math-engine.js', 'js/quiz.js']
+QZ_JS = ['js/facts.js', 'js/math-engine.js', 'js/quiz.js']
 
 GRADE_TOPICS = {1: ['g1t1', 'g1t2', 'g1t3', 'g1t4', 'g1t5', 'g1t6'], 2: ['g2t1', 'g2t2', 'g2t3', 'g2t4'],
                 3: ['g3t1', 'g3t2', 'g3t3', 'g3t4', 'g3t5'], 4: ['g4t1', 'g4t2', 'g4t3', 'g4t4', 'g4t5', 'g4t6', 'g4t7']}
@@ -244,7 +244,8 @@ tt_page = head('Таблица за умножение – за печат, тр
   <p class="tt-jump">Към реда: {' '.join(f'<a href="#s-{n}">с {n}</a>' for n in range(2, 11))}</p>
 </div></section>
 <section class="section soft" id="test"><div class="wrap narrow-wrap">
-  <div class="section-head"><h2 class="lined">Онлайн тест по таблицата за умножение</h2><p>Изберете числата и вида задачи. 15 въпроса – всеки път нови.</p></div>
+  <div class="section-head"><h2 class="lined">Онлайн тест по таблицата за умножение</h2><p>Изберете числата и вида задачи. 15 въпроса – всеки път нови, а тези, които куцат, излизат по-често.</p></div>
+  <div id="weak-facts" class="panel wf-box"></div>
   {quiz(2, 'mix', 15, 2, 'Таблица за умножение', gen='mul', cta='game.html?grade=2&mode=practice&topic=g2t4')}
 </div></section>
 <section class="section print-zone"><div class="wrap">

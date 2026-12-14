@@ -434,6 +434,8 @@
     var res = G.answer({ correct: ok, topic: t.topic, table: t.table, mode: play.mode, grade: play.grade, ms: ms, skill: t.skill });
     var qc = $('#qcard'), ex = $('#explain');
     if (t.kind === 'choice') $$('#choices .key').forEach(function (b) { var v = b.getAttribute('data-k'); if (v === String(t.answer)) b.classList.add('right'); else if (v === play.input) b.classList.add('wrong'); });
+    /* Памет по факти от таблицата: кой точно факт куца. */
+    if (S.Facts && t.fa != null) S.Facts.note(t.fa, t.fb, ok);
     /* Грешкарник: помним сбърканото, а при повторение отчитаме дали се е научило. */
     if (S.Mistakes) {
       if (play.mode === 'review' && t._mid) { if (ok) S.Mistakes.pass(t._mid); else S.Mistakes.fail(t._mid); }

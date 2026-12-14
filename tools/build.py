@@ -346,7 +346,7 @@ game = head('Математически игри онлайн за 1.–4. кл�
   <div class="game-wrap"><div class="panel result" id="result"></div></div>
 </section>
 </main>
-''' + scripts(['js/math-engine.js', 'js/lesson-map.js', 'js/textbooks.js', 'js/challenge.js', 'js/homework.js', 'js/a11y.js', 'js/wardrobe.js', 'js/mistakes.js', 'js/game.js'])
+''' + scripts(['js/math-engine.js', 'js/lesson-map.js', 'js/textbooks.js', 'js/challenge.js', 'js/homework.js', 'js/a11y.js', 'js/wardrobe.js', 'js/facts.js', 'js/mistakes.js', 'js/game.js'])
 write('game.html', game)
 
 # ================= class pages =================
@@ -1520,7 +1520,7 @@ ge = head('Геометрия за 1.–4. клас: фигури, ъгли, о�
   </div>
 </section>
 </main>
-""" + FOOTER + scripts(['js/math-engine.js', 'js/quiz.js'])
+""" + FOOTER + scripts(['js/facts.js', 'js/math-engine.js', 'js/quiz.js'])
 write('geometria.html', ge)
 
 # ================= числова ос =================

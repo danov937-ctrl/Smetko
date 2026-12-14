@@ -320,8 +320,22 @@
     a = rnd(40, 90); b = rnd(10, 25); c = rnd(5, 15); if (b + c >= a) a = b + c + 10; return word(m + ' има ' + a + ' евро. Купува книга за ' + b + ' евро и топка за ' + c + ' евро. Колко евро му остават?', a - b - c, a + ' ' + MINUS + ' ' + b + ' ' + MINUS + ' ' + c + ' = ' + (a - b - c) + ' евро');
   };
   function tableSet(lv) { return lv === 1 ? [2, 3, 4, 5, 10] : lv === 2 ? [6, 7, 8, 9] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; }
-  S.mulTable = function (lv) { var f = pick(tableSet(lv)), k = rnd(lv === 3 ? 0 : 1, 10); return Math.random() < .5 ? expr(f, TIMES, k, f * k) : expr(k, TIMES, f, f * k); };
-  S.divTable = function (lv) { var set = tableSet(lv).filter(function (x) { return x > 0; }), f = pick(set), k = rnd(1, 10); if (lv === 3 && Math.random() < .1) return expr(0, DIV, f, 0); return Math.random() < .75 ? expr(f * k, DIV, f, k) : expr(f * k, DIV, k, f); };
+  /* fa/fb = множителите на факта – по тях се води паметта кой факт куца (js/facts.js). */
+  S.mulTable = function (lv) {
+    var F = window.Smetko && window.Smetko.Facts, set = tableSet(lv), f, k;
+    if (F) { var c = F.pick(set.filter(function (x) { return x > 0; }), 10); f = c[0]; k = c[1]; }
+    else { f = pick(set); k = rnd(lv === 3 ? 0 : 1, 10); }
+    var t = Math.random() < .5 ? expr(f, TIMES, k, f * k) : expr(k, TIMES, f, f * k);
+    t.fa = f; t.fb = k; return t;
+  };
+  S.divTable = function (lv) {
+    var set = tableSet(lv).filter(function (x) { return x > 0; }), F = window.Smetko && window.Smetko.Facts, f, k;
+    if (F) { var c = F.pick(set, 10); f = c[0]; k = c[1]; }
+    else { f = pick(set); k = rnd(1, 10); }
+    if (lv === 3 && Math.random() < .1) return expr(0, DIV, f, 0);
+    var t = Math.random() < .75 ? expr(f * k, DIV, f, k) : expr(f * k, DIV, k, f);
+    t.fa = f; t.fb = k; return t;
+  };
   S.unkFactor = function (lv) { var f = pick(tableSet(lv).filter(function (x) { return x > 1; })), k = rnd(2, 10); return Math.random() < .7 ? missing(f, TIMES, k, f * k, rnd(0, 1)) : missing(f * k, DIV, f, k, 1); };
   S.evenOdd = function () { var n = rnd(1, 99), ans = n % 2 ? 'нечетно' : 'четно'; return choose('Числото <b>' + n + '</b> е:', textOpts(['четно', 'нечетно']), ans, n + ' е ' + ans + ' число.'); };
   S.timesWord = function (lv) {
