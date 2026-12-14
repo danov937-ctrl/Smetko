@@ -2089,6 +2089,14 @@ input[type="radio"], input[type="checkbox"] { width: 20px; height: 20px; accent-
 .qz-q .qz-text { padding-right: 44px; }
 @media print { .qz-say { display: none; } }
 
+/* Чакащи повторение задачи в отчета */
+.rp-mist h4 small { font-weight: 700; opacity: .7; }
+.rp-mx { list-style: none; margin: 10px 0 12px; padding: 0; display: grid; gap: 6px; }
+.rp-mx li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.rp-mx code { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 10px; font-family: inherit; font-weight: 800; color: var(--navy); }
+.rp-mn { font-size: .8rem; color: var(--orange); font-weight: 700; }
+
 /* Трудните факти от таблицата */
 #weak-facts:empty { display: none; }
 .wf-box { margin-bottom: 16px; }

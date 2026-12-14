@@ -48,8 +48,31 @@
       h += '<details class="rp-card"><summary><b>Всички теми (' + all.length + ')</b></summary><table class="rp-table"><thead><tr><th>Тема</th><th>Задачи</th><th>Точност</th></tr></thead><tbody>' +
         all.map(function (k) { return '<tr><td>' + esc(title(k)) + '</td><td>' + skills[k][1] + '</td><td class="rp-acc">' + bar(pct(skills[k][0], skills[k][1])) + '</td></tr>'; }).join('') + '</tbody></table></details>';
     }
+    h += mistakes(r);
     h += '<p class="rp-tip">💡 Най-добре работи по 10–15 минути на ден. Похвалете усилието, не само верните отговори, и упражнете заедно темите от „За упражнение“.</p></div>';
     el.innerHTML = h;
+  }
+
+  /* Конкретните задачи, които детето е сбъркало и още не си е върнало.
+     Грешкарникът живее на устройството, на което се играе – затова го казваме изрично. */
+  function mistakes(r) {
+    var M = S.Mistakes;
+    if (!M || !M.count()) return '';
+    var all = M.all(), due = M.dueCount();
+    var ex = all.slice().sort(function (a, b) { return (b.miss || 1) - (a.miss || 1) || a.due - b.due; }).slice(0, 4);
+    var when = '';
+    if (!due) {
+      var d = Math.max(1, Math.ceil((M.nextDue() - Date.now()) / 86400000));
+      when = '<p class="hint">Следващото повторение е след ' + d + (d === 1 ? ' ден' : ' дни') + ' – дотогава задачите си почиват, за да има какво да се припомни.</p>';
+    }
+    return '<div class="rp-card rp-mist">' +
+      '<h4>🎯 Чакат повторение <small>(' + all.length + (due ? ', ' + due + ' готови сега' : '') + ')</small></h4>' +
+      '<ul class="rp-mx">' + ex.map(function (it) {
+        return '<li><code>' + esc(String(it.q).replace('{?}', '□')) + '</code>' +
+          ((it.miss || 1) > 1 ? '<span class="rp-mn">сбъркана ' + it.miss + ' пъти</span>' : '') + '</li>';
+      }).join('') + '</ul>' +
+      (due ? '<p><a class="btn btn-sm" href="game.html?mode=review">Повтори сега</a></p>' : when) +
+      '<p class="hint">Сбърканите задачи се връщат след 2 дни, после след седмица и след две. Броят се тези от това устройство.</p></div>';
   }
 
   /* Един съвет, който родителят може да изпълни тази седмица – от същите данни. */

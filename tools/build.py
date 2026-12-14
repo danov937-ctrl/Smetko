@@ -901,7 +901,7 @@ rep_pg = head('Отчет за родителя – Сметко', 'Отчет �
   <p class="doc-actions" style="text-align:center"><button class="btn btn-ghost btn-sm" onclick="window.print()">🖨️ Печат / PDF</button></p>
 </div></section>
 </main>
-""" + FOOTER + scripts(['js/math-engine.js', 'js/lesson-map.js', 'js/report.js', 'js/diploma.js', 'js/tools.js'])
+""" + FOOTER + scripts(['js/math-engine.js', 'js/lesson-map.js', 'js/mistakes.js', 'js/report.js', 'js/diploma.js', 'js/tools.js'])
 write('otchet.html', rep_pg)
 
 
@@ -1019,7 +1019,7 @@ prof_pg = head('Моят профил – Сметко', 'Детски проф�
 <main id="main">
 <section class="section acct-main"><div class="wrap"><a class="survey-cta" href="anketa.html" data-survey-cta hidden><span aria-hidden="true">📝</span><span><b>Анкета за Сметко</b><small>3 минути – помогнете ни да решим какво да подобрим.</small></span><em>Попълни</em></a><div id="acct-page"></div></div></section>
 </main>
-""" + FOOTER + scripts(['js/math-engine.js', 'js/lesson-map.js', 'js/report.js', 'js/tools.js'])
+""" + FOOTER + scripts(['js/math-engine.js', 'js/lesson-map.js', 'js/mistakes.js', 'js/report.js', 'js/tools.js'])
 write('profil.html', prof_pg)
 
 tablo_pg = head('Табло – Сметко', 'Табло за учителя: ученици с име и парола, домашни, отчет по теми, класация и грамоти.', 'tablo.html', [], 'tablo-page', noindex=True) + header() + """

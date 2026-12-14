@@ -123,6 +123,34 @@ with sync_playwright() as p:
     # --- предизвикателството не пълни грешкарника (състезание, не упражнение)
     ok(pg.evaluate("() => window.Smetko.Mistakes.count()") == 2, 'грешкарникът пази по една задача, не дубликати')
 
+
+    # --- отчетът за родителя показва какво чака повторение
+    pg.goto(B + '/otchet.html'); pg.wait_for_timeout(1000)
+    pg.evaluate("""() => {
+      const st = JSON.parse(localStorage.getItem('smetko.v1') || '{}');
+      st.points = 120; st.correct = 40; st.answered = 50; st.lastGrade = 2;
+      st.skills = Object.assign({}, st.skills, { add2: [8, 12] });
+      const d = new Date().toISOString().slice(0, 10);
+      st.days = Object.assign({}, st.days, { [d]: [20, 15] });
+      localStorage.setItem('smetko.v1', JSON.stringify(st));
+      const M = window.Smetko.Mistakes; M.clear();
+      M.add({q:'47 + {?} = 85', answer:38, full:'47 + 38 = 85', kind:'number', topic:'add'}, 2, 1);
+      M.add({q:'7 \u00b7 {?} = 56', answer:8, full:'7 \u00b7 8 = 56', kind:'number', topic:'mul'}, 2, 1);
+      M.add({q:'7 \u00b7 {?} = 56', answer:8, full:'7 \u00b7 8 = 56', kind:'number', topic:'mul'}, 2, 1);
+      const K = 'smetko.mistakes', o = JSON.parse(localStorage.getItem(K));
+      o.items.forEach(i => { i.due = Date.now() - 1000; });
+      localStorage.setItem(K, JSON.stringify(o)); }""")
+    pg.reload(); pg.wait_for_timeout(1600)
+    ok(pg.evaluate("() => !!document.querySelector('.rp-mist')"), 'отчетът показва какво чака повторение')
+    rtxt = pg.text_content('.rp-mist') or ''
+    ok('47 + \u25a1 = 85' in rtxt, 'показва самата задача, с празно квадратче')
+    ok('\u0441\u0431\u044a\u0440\u043a\u0430\u043d\u0430 2 \u043f\u044a\u0442\u0438' in rtxt, 'казва колко пъти е сбъркана')
+    ok(pg.evaluate("() => { const a = document.querySelector('.rp-mist a'); return a && a.getAttribute('href'); }") == 'game.html?mode=review',
+       'бутонът води направо към повторението')
+    ok('\u0442\u043e\u0432\u0430 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u043e' in rtxt, 'казва честно, че броят е от това устройство')
+    pg.evaluate("() => window.Smetko.Mistakes.clear()"); pg.reload(); pg.wait_for_timeout(1400)
+    ok(not pg.evaluate("() => !!document.querySelector('.rp-mist')"), 'без сбъркани задачи картата изчезва')
+
     ok(not errs, 'няма грешки в конзолата: %s' % (errs[:2] or 'няма'))
     br.close()
 
