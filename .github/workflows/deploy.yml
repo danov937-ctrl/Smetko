@@ -31,12 +31,16 @@ jobs:
           protocol: ftps
           local-dir: ./public_html/
           server-dir: ./
-          # базата с кодовете живее само на сървъра – не се пипа при качване
+          # ВНИМАНИЕ: цялата папка api/data се изключва от качването.
+          # Там живеят базата (smetko.sqlite) и дневните копия (backups/) – само на сървъра.
+          # Изключва се ЦЯЛАТА папка, не само *.sqlite: на 3.12.2026 изтриването на
+          # api/data/.htaccess от хранилището отнесе и папката на сървъра, с базата и копията.
+          # Папката и .htaccess в нея се създават сами от api/lib.php при първа нужда.
           exclude: |
             **/.git*
             **/.git*/**
-            api/data/*.sqlite
-            api/data/*.sqlite-*
+            api/data
+            api/data/**
 
       # IndexNow: известява Bing, Yandex и др. за страниците от картата на сайта (Google чете sitemap.xml през Search Console)
       - name: IndexNow
