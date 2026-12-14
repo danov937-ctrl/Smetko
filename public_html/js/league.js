@@ -83,6 +83,10 @@
     S.Challenge.load().then(function (info) {
       var t = info.grades[g], m = S.Challenge.my(g);
       var head = '<div class="ch-card" style="margin-bottom:16px"><div class="ch-ico">🥇</div><div class="ch-txt"><small>Седмица ' + info.week.slice(-2) + ' · ' + g + '. клас' + (q.grade ? '' : ' (изберете клас горе)') + '</small><b>' + esc(t.title) + '</b><span>Цел: ' + info.goal + ' верни за 60 секунди · остават ' + S.Challenge.daysLeft() + ' дни' + (m.best ? ' · твоят рекорд: ' + m.best : '') + '</span></div><a class="btn btn-sm" href="game.html?mode=challenge&grade=' + g + '">Играй</a></div>';
+      head += '<div class="seg ch-seg">'
+        + '<button type="button" data-chs="" class="' + (q.chScope ? '' : 'on') + '" aria-pressed="' + (q.chScope ? 'false' : 'true') + '">Ученици</button>'
+        + '<button type="button" data-chs="classes" class="' + (q.chScope ? 'on' : '') + '" aria-pressed="' + (q.chScope ? 'true' : 'false') + '">Класове</button></div>';
+      if (q.chScope === 'classes') return loadChallengeClasses(my, g, head, out);
       return S.Challenge.board(g).then(function (j) {
         if (my !== seq) return;
         $('#liga-mine').innerHTML = '';
@@ -95,10 +99,41 @@
     }).catch(function (e) { if (my === seq) out.innerHTML = '<div class="panel" style="text-align:center"><p class="lead-dark">' + esc(e.message) + '</p></div>'; });
   }
 
+  /* Състезанието между класове: класира се по среден резултат на участвал ученик,
+     за да не печели класът само защото е по-голям. */
+  function loadChallengeClasses(my, g, head, out) {
+    return S.Challenge.board(g, 'classes').then(function (j) {
+      if (my !== seq) return;
+      $('#liga-mine').innerHTML = '';
+      if (j.locked) { out.innerHTML = head + '<div class="panel" style="text-align:center"><p class="lead-dark">Класациите са за участниците с код.</p></div>'; return; }
+      if (!j.list.length) {
+        out.innerHTML = head + '<div class="panel" style="text-align:center"><p class="lead-dark">Още никой клас не се е класирал тази седмица.</p>'
+          + '<p class="hint">В класирането влиза клас, от който са играли поне ' + (j.min || 3) + ' ученици.</p></div>';
+        return;
+      }
+      out.innerHTML = head + '<div class="table-wrap"><table class="compare board liga-table"><tbody>' + j.list.map(function (r) {
+        return '<tr class="' + (r.mine ? 'me' : '') + '"><td class="pl">' + r.place + '</td>'
+          + '<td><b>' + esc(r['class']) + '</b>' + (r.mine ? ' <span class="tag">твоят клас</span>' : '')
+          + '<small class="liga-sub">' + [r.school, r.town].filter(Boolean).map(esc).join(' · ')
+          + ' · играли ' + r.played + ' от ' + r.size + ' (' + r.share + '%)</small></td>'
+          + '<td class="sc">' + r.avg + '<small>средно на ученик</small></td></tr>';
+      }).join('') + '</tbody></table></div>'
+        + (j.mine ? '' : '<p class="hint" style="margin-top:10px;text-align:center">Твоят клас още не е в класирането – нужни са поне ' + (j.min || 3) + ' играли ученици.</p>')
+        + '<p class="hint" style="margin-top:12px;text-align:center">Нова тема всеки понеделник. Класира се по среден резултат на участвал ученик, за да е честно за малките класове.</p>';
+    }).catch(function (e) { if (my === seq) out.innerHTML = '<div class="panel" style="text-align:center"><p class="lead-dark">' + esc(e.message) + '</p></div>'; });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     if (!$('#liga-out')) return;
     $$('[data-scope]').forEach(function (b) { b.addEventListener('click', function () { q.scope = b.dataset.scope; try { history.replaceState(null, '', '#' + q.scope); } catch (e) {} load(); }); });
     $$('[data-period]').forEach(function (b) { b.addEventListener('click', function () { q.period = b.dataset.period; load(); }); });
+    /* превключвателят ученици/класове се рисува наново при всяко зареждане */
+    $('#liga-out').addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-chs]');
+      if (!b) return;
+      q.chScope = b.dataset.chs || '';
+      load();
+    });
     $('#liga-grade').addEventListener('change', function (e) { q.grade = +e.target.value; load(); });
     if (S.Access) S.Access.sync(true);
     setTimeout(load, S.Access && S.Access.get() ? 500 : 0);

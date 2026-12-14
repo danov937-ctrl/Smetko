@@ -2051,6 +2051,9 @@ input.sw:disabled { cursor: default; opacity: .75; }
 .ac-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 20px; }
 .ac-bar label { font-weight: 800; color: var(--navy); display: flex; align-items: center; gap: 8px; }
 .ac-bar .hint { margin: 0; }
+/* Ученици / класове в седмичното предизвикателство */
+.ch-seg { display: inline-flex; margin: 0 0 14px; }
+
 /* Карта по областите на изпита, след пробен НВО тест */
 .qz-map { margin: 14px 0 4px; text-align: left; }
 .qz-map h4 { margin: 0 0 8px; font-size: .95rem; }
