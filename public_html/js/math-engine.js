@@ -1021,6 +1021,140 @@
     ]
   };
 
+  /* ---------------------------------------------------------------- грешните отговори
+
+     Досега грешните отговори за избор се правеха случайно: отговорът ±1, ±10, ×2,
+     обърнати цифри. Така задачата проверяваше сметка, но сгрешеният избор не
+     говореше нищо.
+
+     Сега се строят от типичните грешки на дете от началното училище. Всеки носи и
+     причината си, за да може после да се каже какво точно се е объркало:
+       събиране   – забравено пренасяне (сбор по стълбове без пренос)
+       изваждане  – вади по-малката цифра от по-голямата, вместо да заеме
+       умножение  – съседен факт от таблицата (едно повече или едно по-малко)
+       умножение  – забравен пренос при многоцифрено по едноцифрено
+       деление    – частно с единица повече или по-малко
+       разред     – десет пъти повече или по-малко                                  */
+  var WHY = {
+    carry: 'забравено пренасяне',
+    borrow: 'вместо заемане е извадена по-малката цифра от по-голямата',
+    table: 'съседен факт от таблицата',
+    mulCarry: 'забравен пренос при умножението',
+    quotient: 'частно с единица повече или по-малко',
+    place: 'сбъркан разред – десет пъти повече или по-малко',
+    ten: 'грешка с една десетица',
+    swap: 'разменени цифри',
+    near: 'близко число'
+  };
+  /* Същото, но казано на детето – кратко и без упрек. */
+  var TIP = {};
+  TIP[WHY.carry] = 'Забрави да пренесеш десетицата.';
+  TIP[WHY.borrow] = 'Тук трябва да заемеш една десетица, а не да извадиш по-малката цифра от по-голямата.';
+  TIP[WHY.table] = 'Съвсем близо си – провери таблицата още веднъж.';
+  TIP[WHY.mulCarry] = 'Забрави преноса при умножението.';
+  TIP[WHY.quotient] = 'Частното е с единица настрани – провери с умножение.';
+  TIP[WHY.place] = 'Сбъркан е разредът – числото е десет пъти по-голямо или по-малко.';
+  TIP[WHY.ten] = 'Сбъркал си с една десетица – провери десетиците.';
+  TIP[WHY.swap] = 'Разменил си цифрите местата.';
+  function digits(n) { return String(Math.abs(Math.round(n))).split('').map(Number); }
+  function fromDigits(d) { return +d.join('') || 0; }
+  /* сбор по стълбове без пренос: 47 + 38 → 75 вместо 85 */
+  function addNoCarry(a, b) {
+    var x = digits(a).reverse(), y = digits(b).reverse(), out = [], i;
+    for (i = 0; i < Math.max(x.length, y.length); i++) out.push(((x[i] || 0) + (y[i] || 0)) % 10);
+    return fromDigits(out.reverse());
+  }
+  /* по-малката цифра от по-голямата: 52 − 27 → 35 вместо 25 */
+  function subNoBorrow(a, b) {
+    var x = digits(a).reverse(), y = digits(b).reverse(), out = [], i;
+    for (i = 0; i < x.length; i++) out.push(Math.abs((x[i] || 0) - (y[i] || 0)));
+    return fromDigits(out.reverse());
+  }
+  /* всяка цифра по едноцифреното, без да се добави преносът: 47 · 3 → 121 вместо 141.
+     Най-горната цифра се пише цяла, както я пише и детето. При едноцифрено по
+     едноцифрено излиза самият верен отговор и вариантът отпада от само себе си. */
+  function mulNoCarry(a, b) {
+    var x = digits(a).reverse(), out = [], i, top = 0;
+    for (i = 0; i < x.length; i++) {
+      var pr = x[i] * b;
+      out.push(pr % 10);
+      if (i === x.length - 1) top = Math.floor(pr / 10);
+    }
+    return fromDigits(out.reverse()) + top * Math.pow(10, x.length);
+  }
+  /* разменени съседни цифри: 53 → 35. Много честа грешка при писане на числа. */
+  function swapDigits(n) {
+    var d = digits(n);
+    if (d.length < 2) return -1;
+    var i = d.length - 2, t = d[i];
+    d[i] = d[i + 1]; d[i + 1] = t;
+    if (d[0] === 0) return -1;        // 10 → „01“ не е разменено число, а друго число
+    return fromDigits(d);
+  }
+  /* Изважда числата и действието от решението: „47 + 38 = 85“ */
+  function parseFull(full) {
+    var s = String(full || '').replace(/[  ]/g, '').replace(/(\d)\s(?=\d{3}\b)/g, '$1');
+    var m = s.match(/(-?\d+)\s*([+\-−–·*:×÷\/])\s*(-?\d+)\s*=\s*(-?\d+)/);
+    if (!m) return null;
+    var op = m[2].replace('−', '-').replace('–', '-').replace('×', '·').replace('*', '·').replace('÷', ':').replace('/', ':');
+    return { a: +m[1], op: op, b: +m[3], res: +m[4] };
+  }
+
+  /* Само грешките от модела, без допълване. Ползва се и от wrongAnswers, и от diagnose. */
+  function models(t) {
+    var ans = Number(t && t.answer);
+    if (!isFinite(ans) || !Number.isInteger(ans)) return [];
+    var p = parseFull(t && t.full), out = [], seen = {};
+    seen[ans] = 1;
+    function add(v, why) {
+      v = Math.round(v);
+      if (!isFinite(v) || v < 0 || seen[v]) return;
+      seen[v] = 1; out.push({ v: v, why: why });
+    }
+    if (p && p.res === ans) {           // неизвестното е резултатът – грешките са в самото действие
+      if (p.op === '+') { add(addNoCarry(p.a, p.b), WHY.carry); add(ans - 10, WHY.ten); add(ans + 1, WHY.near); }
+      else if (p.op === '-') { add(subNoBorrow(p.a, p.b), WHY.borrow); add(ans + 10, WHY.ten); add(ans - 1, WHY.near); }
+      else if (p.op === '·') {
+        add(ans - p.a, WHY.table); add(ans + p.a, WHY.table);
+        if (p.b > 0 && p.b < 10) add(mulNoCarry(p.a, p.b), WHY.mulCarry);
+        add(ans + p.b, WHY.table);
+      } else if (p.op === ':') { add(ans + 1, WHY.quotient); add(ans - 1, WHY.quotient); add(ans * 10, WHY.place); }
+    } else if (p) {                     // неизвестното е вътре в действието (напр. 47 + {?} = 85)
+      if (p.op === '+') { add(subNoBorrow(p.res, p.a), WHY.borrow); add(ans + 10, WHY.ten); add(ans - 1, WHY.near); }
+      else if (p.op === '-') { add(ans + 10, WHY.ten); add(ans - 1, WHY.near); add(ans + 1, WHY.near); }
+      else { add(ans + 1, WHY.near); add(ans - 1, WHY.near); add(ans * 10, WHY.place); }
+    }
+    /* разменени цифри – върши работа и когато задачата не е действие (разреди, мерки) */
+    add(swapDigits(ans), WHY.swap);
+    return out;
+  }
+
+  /* Връща до n грешни отговора с причините им; допълва с близки числа, ако моделът
+     не е дал достатъчно, за да няма очевидно нелепи варианти за избор. */
+  function wrongAnswers(t, n) {
+    n = n || 3;
+    var ans = Number(t && t.answer);
+    if (!isFinite(ans) || !Number.isInteger(ans)) return [];
+    var out = models(t).slice(0, n), seen = {}, i;
+    seen[ans] = 1;
+    for (i = 0; i < out.length; i++) seen[out[i].v] = 1;
+    var step = ans > 200 ? 10 : ans > 20 ? 5 : 1, k = 1;
+    function pad(v) {
+      if (out.length >= n || v < 0 || seen[v]) return;
+      seen[v] = 1; out.push({ v: v, why: WHY.near });
+    }
+    while (out.length < n && k < 40) { pad(ans + step * k); pad(ans - step * k); k++; }
+    return out.slice(0, n);
+  }
+
+  /* Какво е сбъркало детето, когато е написало точно това число. Празно, ако не личи. */
+  function diagnose(t, given) {
+    var g = Math.round(Number(given)), m = models(t), i;
+    if (!isFinite(g) || g === Number(t && t.answer)) return '';
+    for (i = 0; i < m.length; i++) if (m[i].v === g && m[i].why !== WHY.near) return m[i].why;
+    return '';
+  }
+
   window.Smetko = window.Smetko || {};
-  window.Smetko.MathEngine = { SETS: SETS, setSkills: setSkills, generate: generate, generateSkill: generateSkill, generateFrom: generateFrom, runSkill: runSkill, check: check, GRADES: GRADES, ADVENTURE: ADVENTURE, topicName: topicName, fmt: fmt, roman: roman, NVO4: NVO4, _S: S };
+  window.Smetko.MathEngine = { SETS: SETS, setSkills: setSkills, generate: generate, generateSkill: generateSkill, generateFrom: generateFrom, runSkill: runSkill, check: check, GRADES: GRADES, ADVENTURE: ADVENTURE, topicName: topicName, fmt: fmt, roman: roman, NVO4: NVO4, wrongAnswers: wrongAnswers, diagnose: diagnose, WHY: WHY, TIP: TIP, _S: S };
 })();

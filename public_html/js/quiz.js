@@ -29,17 +29,27 @@
     t.fa = a; t.fb = b;
     return t;
   }
-  // 4 възможни отговора за задача с число
+  // 4 възможни отговора за задача с число.
+  // Грешните идват от типичните детски грешки (E().wrongAnswers), за да значи нещо
+  // кой точно вариант е избрало детето; причината се пази в why, за да се каже после.
   function toMC(t) {
-    var a = +t.answer, set = {}, opts = [a];
+    var a = +t.answer, set = {}, opts = [{ v: a, why: '' }];
     set[a] = 1;
-    var cand = [a + 1, a - 1, a + 10, a - 10, a + 2, a - 2, a * 2, Math.round(a / 2), a + 100, a - 100, +String(a).split('').reverse().join('')];
-    cand = shuffle(cand);
-    for (var i = 0; i < cand.length && opts.length < 4; i++) { var c = cand[i]; if (c >= 0 && !set[c] && isFinite(c)) { set[c] = 1; opts.push(c); } }
-    while (opts.length < 4) { var x = a + rnd(3, 20); if (!set[x]) { set[x] = 1; opts.push(x); } }
+    var model = (E().wrongAnswers ? E().wrongAnswers(t, 3) : []) || [];
+    for (var j = 0; j < model.length && opts.length < 4; j++) {
+      if (!set[model[j].v]) { set[model[j].v] = 1; opts.push(model[j]); }
+    }
+    var cand = shuffle([a + 1, a - 1, a + 10, a - 10, a + 2, a - 2, a + 100, a - 100]);
+    for (var i = 0; i < cand.length && opts.length < 4; i++) {
+      var c = cand[i];
+      if (c >= 0 && !set[c] && isFinite(c)) { set[c] = 1; opts.push({ v: c, why: 'близко число' }); }
+    }
+    while (opts.length < 4) { var x = a + rnd(3, 20); if (!set[x]) { set[x] = 1; opts.push({ v: x, why: 'близко число' }); } }
     opts = shuffle(opts);
-    return { q: t.q, answer: String.fromCharCode(1072 + opts.indexOf(a)), kind: 'choice', full: t.full, figure: t.figure, plan: t.plan,
-      choices: opts.map(function (o, i) { return { v: String.fromCharCode(1072 + i), html: String.fromCharCode(1072 + i) + ') ' + fmt(o) }; }), mc: true };
+    return { q: t.q, answer: String.fromCharCode(1072 + opts.map(function (o) { return o.v; }).indexOf(a)),
+      kind: 'choice', full: t.full, figure: t.figure, plan: t.plan,
+      why: opts.map(function (o) { return o.why; }),
+      choices: opts.map(function (o, i) { return { v: String.fromCharCode(1072 + i), html: String.fromCharCode(1072 + i) + ') ' + fmt(o.v) }; }), mc: true };
   }
 
   /* Тест точно по чертежа на НВО: всяка позиция има своята тема, в реда на изпита.
@@ -177,7 +187,15 @@
         /* таблицата: помним кой точно факт куца, за да излиза по-често (js/facts.js) */
         if (S.Facts && t.fa != null) S.Facts.note(t.fa, t.fb, !!good);
         li.classList.add(good ? 'ok' : 'bad');
-        li.querySelector('.qz-fb').innerHTML = good ? '✓ Вярно' : '✗ ' + (v ? 'Не е вярно. ' : 'Без отговор. ') + 'Решение: <b>' + t.full + '</b>';
+        /* Когато грешният избор е типична грешка, казваме я – това е по-полезно от „не е вярно“. */
+        var why = '';
+        if (!good && v && t.why) {
+          var idx = (t.choices || []).map(function (c) { return c && c.v !== undefined ? String(c.v) : String(c); }).indexOf(String(v));
+          var tip = idx >= 0 && t.why[idx] && E().TIP ? E().TIP[t.why[idx]] : '';
+          if (tip) why = ' <span class="qz-why">' + tip + '</span>';
+        }
+        li.querySelector('.qz-fb').innerHTML = good ? '✓ Вярно'
+          : '✗ ' + (v ? 'Не е вярно.' : 'Без отговор.') + why + ' Решение: <b>' + t.full + '</b>';
         li.querySelectorAll('input,button').forEach(function (x) { x.disabled = true; });
       });
       /* Карта по областите на изпита: не само колко точки, а коя област куца. */

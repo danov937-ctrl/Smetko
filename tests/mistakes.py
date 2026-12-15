@@ -151,6 +151,69 @@ with sync_playwright() as p:
     pg.evaluate("() => window.Smetko.Mistakes.clear()"); pg.reload(); pg.wait_for_timeout(1400)
     ok(not pg.evaluate("() => !!document.querySelector('.rp-mist')"), 'без сбъркани задачи картата изчезва')
 
+    # ---- в самата игра: сбъркаш типично, играта ти казва какво точно ----
+    TYPE = """(v) => new Promise((res) => {
+      const S = window.Smetko, t = S._task;
+      if (!t || t.kind === 'choice') return res('skip');
+      for (const ch of String(v)) {
+        const k = [...document.querySelectorAll('#keypad .key')].find(b => b.getAttribute('data-k') === ch);
+        if (k) k.click();
+      }
+      const okb = document.querySelector('#keypad .key[data-k="ok"]') || document.querySelector('#ok-btn');
+      if (okb) okb.click(); else return res('no-ok');
+      setTimeout(() => res('done'), 80);
+    })"""
+    pg.goto(B + '/game.html?grade=2&mode=practice&topic=add&start=0'); pg.wait_for_timeout(1500)
+    pg.evaluate("() => window.Smetko.Mistakes.clear()")
+    pg.click('#start-btn'); pg.wait_for_timeout(900)
+    told = 0; tried = 0
+    for _ in range(14):
+        info = pg.evaluate("""() => {
+          const S = window.Smetko, t = S._task, E = S.MathEngine;
+          if (!t || t.kind === 'choice') return null;
+          const w = (E.wrongAnswers(t, 3) || []).filter(x => x.why && x.why !== 'близко число');
+          return w.length ? { v: String(w[0].v), why: w[0].why, tip: E.TIP[w[0].why] } : null;
+        }""")
+        if info:
+            tried += 1
+            pg.evaluate(TYPE, info['v']); pg.wait_for_timeout(450)
+            txt = pg.inner_text('#explain')
+            if info['tip'] and info['tip'] in txt and 'Вярно е' in txt: told += 1
+        else:
+            pg.evaluate(PLAY, 'ok'); pg.wait_for_timeout(400)
+        nb = pg.query_selector('#next-btn')
+        if nb and nb.is_visible(): nb.click()
+        pg.wait_for_timeout(350)
+    ok(tried >= 3, 'има задачи с разпознаваема грешка в тренировката (%d)' % tried)
+    ok(tried and told == tried, 'играта казва каква е грешката при всяка от тях (%d от %d)' % (told, tried))
+    kk = pg.evaluate("() => window.Smetko.Mistakes.kinds()")
+    ok(bool(kk), 'грешкарникът записа вида им от самата игра: %s' % kk[:2])
+    pg.evaluate("() => window.Smetko.Mistakes.clear()")
+
+    # ---- видът на грешката стига до отчета ----
+    pg.goto(B + '/otchet.html'); pg.wait_for_timeout(1400)
+    pg.evaluate("""() => {
+      const M = window.Smetko.Mistakes, E = window.Smetko.MathEngine;
+      M.clear();
+      // две еднакви по вид грешки: 47+38 и 56+27, и двете със забравен пренос
+      const pairs = [[47, 38, 85, 75], [56, 27, 83, 73], [63, 19, 82, 72]];
+      for (const [a, b, r, given] of pairs) {
+        const t = { q: a + ' + ' + b + ' = {?}', answer: r, full: a + ' + ' + b + ' = ' + r, topic: 'събиране' };
+        M.add(t, 3, 2, E.diagnose(t, given));
+      }
+    }""")
+    kinds = pg.evaluate("() => window.Smetko.Mistakes.kinds()")
+    ok(bool(kinds) and kinds[0]['why'] == 'забравено пренасяне' and kinds[0]['n'] == 3,
+       'грешкарникът брои вида на грешката: %s' % kinds)
+    ok(pg.evaluate("() => window.Smetko.MathEngine.diagnose({answer:85, full:'47 + 38 = 85'}, 83)") == '',
+       'при непознато сбъркано число не се налучква нищо')
+    pg.goto(B + '/otchet.html'); pg.wait_for_timeout(1500)
+    rtxt = pg.inner_text('body')
+    ok('Най-често се обърква' in rtxt, 'отчетът казва какво се обърква, а не само колко')
+    ok('забравено пренасяне' in rtxt, 'назовава самата грешка')
+    ok('3 пъти' in rtxt, 'казва колко пъти се е случила')
+    pg.evaluate("() => window.Smetko.Mistakes.clear()")
+
     ok(not errs, 'няма грешки в конзолата: %s' % (errs[:2] or 'няма'))
     br.close()
 

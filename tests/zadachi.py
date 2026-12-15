@@ -161,6 +161,58 @@ with sync_playwright() as p:
     ok(tri['nbad'] == 0, 'видът на триъгълника личи от ъглите му: %s' % (tri['bad'] or 'всички %d са наред' % tri['n']))
     ok(tri['minA'] >= 18, 'няма триъгълници-игли (най-малък ъгъл %.0f°)' % tri['minA'])
 
+    # ---- грешните отговори за избор: типични детски грешки, не случайни числа ----
+    w = pg.evaluate("""() => {
+      const E = window.Smetko.MathEngine, books = window.Smetko.Books.BOOKS, skills = new Set();
+      for (const g of ['1','2','3','4']) for (const b of (books[g]||[]))
+        for (const m of b.missions) for (const pr of (m[1]||[])) skills.add(g+'|'+pr[0]);
+      let withModel = 0, total = 0; const bad = [];
+      for (const key of skills) { const [g, name] = key.split('|');
+        for (let i = 0; i < 10; i++) {
+          let t; try { t = E.generateSkill(+g, name, 2); } catch (e) { continue; }
+          if (!t || !Number.isInteger(Number(t.answer))) continue;
+          total++;
+          const a = Number(t.answer), ws = E.wrongAnswers(t, 3) || [], vs = ws.map(x => x.v);
+          if (ws.some(x => x.why && x.why !== 'близко число')) withModel++;
+          if (vs.length < 3) bad.push('по-малко от 3 грешни отговора: ' + t.q);
+          if (vs.includes(a)) bad.push('грешният съвпада с верния: ' + t.q);
+          if (new Set(vs).size !== vs.length) bad.push('повторен грешен отговор: ' + t.q);
+          if (vs.some(v => v < 0)) bad.push('отрицателен грешен отговор: ' + t.q);
+          if (vs.some(v => !Number.isInteger(v))) bad.push('грешен отговор, който не е цяло число: ' + t.q);
+        } }
+      // етикетът трябва да е верен: иначе обяснението лъже детето
+      for (const key of skills) { const [g, name] = key.split('|');
+        for (let i = 0; i < 4; i++) {
+          let t; try { t = E.generateSkill(+g, name, 2); } catch (e) { continue; }
+          if (!t || !Number.isInteger(Number(t.answer))) continue;
+          const a = Number(t.answer);
+          for (const x of (E.wrongAnswers(t, 3) || [])) {
+            if (x.why === E.WHY.place && x.v !== a * 10 && x.v !== Math.round(a / 10))
+              bad.push('нарича „сбъркан разред“ нещо, което не е десет пъти: ' + a + ' → ' + x.v);
+            if (x.why === E.WHY.ten && Math.abs(x.v - a) !== 10)
+              bad.push('нарича „една десетица“ нещо, което не е с 10 настрани: ' + a + ' → ' + x.v);
+            if (x.why === E.WHY.swap && String(x.v).length !== String(a).length)
+              bad.push('нарича „разменени цифри“ число с друг брой цифри: ' + a + ' → ' + x.v);
+          }
+        } }
+
+      // самите модели на грешките, върху познати случаи
+      const probe = [
+        [{q:'', answer:85, full:'47 + 38 = 85'}, 75, 'забравено пренасяне'],
+        [{q:'', answer:25, full:'52 − 27 = 25'}, 35, 'вместо заемане'],
+        [{q:'', answer:141, full:'47 · 3 = 141'}, 121, 'забравен пренос'],
+        [{q:'', answer:56, full:'7 · 8 = 56'}, 49, 'съседен факт']
+      ];
+      for (const [t, want, what] of probe) {
+        const vs = (E.wrongAnswers(t, 3) || []).map(x => x.v);
+        if (!vs.includes(want)) bad.push(what + ': очаквах ' + want + ', а излязоха ' + vs.join(', '));
+      }
+      return { withModel, total, bad: bad.slice(0, 3), nbad: bad.length };
+    }""")
+    ok(w['nbad'] == 0, 'грешните отговори са редовни: %s' % (w['bad'] or 'всички %d задачи са наред' % w['total']))
+    share = round(w['withModel'] / max(1, w['total']) * 100)
+    ok(share >= 75, 'грешните отговори са типични детски грешки (%d%% от задачите)' % share)
+
     ok(not errs, 'без грешки в конзолата: %s' % (errs[:1] or 'няма'))
     br.close()
 

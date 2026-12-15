@@ -71,8 +71,23 @@
         return '<li><code>' + esc(String(it.q).replace('{?}', '□')) + '</code>' +
           ((it.miss || 1) > 1 ? '<span class="rp-mn">сбъркана ' + it.miss + ' пъти</span>' : '') + '</li>';
       }).join('') + '</ul>' +
+      kindsRow() +
       (due ? '<p><a class="btn btn-sm" href="game.html?mode=review">Повтори сега</a></p>' : when) +
       '<p class="hint">Сбърканите задачи се връщат след 2 дни, после след седмица и след две. Броят се тези от това устройство.</p></div>';
+  }
+
+  /* Не само колко задачи са сбъркани, а какво се обърква: когато сбърканото число
+     съвпада с типична грешка (забравен пренос, заемане наопаки, съседен факт от
+     таблицата), я записваме. Това е най-полезното за родителя – казва какво да се
+     упражнява, а не само че нещо не върви. */
+  function kindsRow() {
+    var M = S.Mistakes, k = (M && M.kinds ? M.kinds() : []).filter(function (x) { return x.n >= 2; });
+    if (!k.length) return '';
+    var top = k.slice(0, 3), total = k.reduce(function (a, b) { return a + b.n; }, 0);
+    return '<div class="rp-why"><b>Най-често се обърква:</b><ul>' + top.map(function (x) {
+      return '<li>' + esc(x.why) + ' <span class="rp-mn">' + x.n + ' пъти</span></li>';
+    }).join('') + '</ul>' +
+      '<p class="hint">Разпознати са ' + total + ' такива грешки. Когато сбърканото число не съвпада с известна грешка, нищо не се налучква.</p></div>';
   }
 
   /* Един съвет, който родителят може да изпълни тази седмица – от същите данни. */

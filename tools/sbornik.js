@@ -63,9 +63,13 @@ const THEMES = [
 // ---------- помощни за задачите ----------
 function toMC(t) {
   const a = +t.answer, set = { [a]: 1 }, opts = [a];
-  let cand = [a + 1, a - 1, a + 10, a - 10, a + 2, a - 2, a * 2, Math.round(a / 2), a + 100, a - 100,
-    +String(a).split('').reverse().join('')];
-  cand = shuffle(cand);
+  // грешните отговори идват от типичните детски грешки, не случайно (js/math-engine.js)
+  const model = (E.wrongAnswers ? E.wrongAnswers(t, 3) : []) || [];
+  for (let i = 0; i < model.length && opts.length < 4; i++) {
+    const c = model[i].v;
+    if (c >= 0 && !set[c] && Number.isInteger(c)) { set[c] = 1; opts.push(c); }
+  }
+  let cand = shuffle([a + 1, a - 1, a + 10, a - 10, a + 2, a - 2, a + 100, a - 100]);
   for (let i = 0; i < cand.length && opts.length < 4; i++) {
     const c = cand[i];
     if (c >= 0 && !set[c] && isFinite(c) && Number.isInteger(c)) { set[c] = 1; opts.push(c); }

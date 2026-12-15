@@ -477,7 +477,10 @@
     /* Грешкарник: помним сбърканото, а при повторение отчитаме дали се е научило. */
     if (S.Mistakes) {
       if (play.mode === 'review' && t._mid) { if (ok) S.Mistakes.pass(t._mid); else S.Mistakes.fail(t._mid); }
-      else if (!ok && play.mode !== 'challenge') S.Mistakes.add(t, play.grade, play.level);
+      else if (!ok && play.mode !== 'challenge') {
+        S.Mistakes.add(t, play.grade, play.level,
+          E.diagnose && play.input !== '' ? E.diagnose(t, play.input) : '');
+      }
     }
     if (ok) {
       play.correct++; play.streak++; play.wrongStreak = 0;
@@ -494,8 +497,15 @@
       qc.classList.add('bad'); A.wrong();
       S.setOwl($('#play-owl'), 'encourage');
       bubble(say('bad'));
-      ex.textContent = 'Вярно е: ' + t.full;
-      if (ax('read')) S.A11y.speak('Вярно е: ' + S.A11y.mathWords(S.A11y.plain(t.full)));
+      /* Ако сбърканото число е типична грешка, казваме я – по-полезно е от „грешка“. */
+      var tip = '';
+      if (E.diagnose && play.input !== '') {
+        var wy = E.diagnose(t, play.input);
+        if (wy && E.TIP && E.TIP[wy]) tip = E.TIP[wy];
+      }
+      ex.textContent = (tip ? tip + ' ' : '') + 'Вярно е: ' + t.full;
+      if (tip) ex.classList.add('has-tip'); else ex.classList.remove('has-tip');
+      if (ax('read')) S.A11y.speak((tip ? tip + ' ' : '') + 'Вярно е: ' + S.A11y.mathWords(S.A11y.plain(t.full)));
       setCombo(0);
       adapt(false);
       if (play.mode === 'practice' || (ax('calm') && !timed(play.mode))) { play.waitNext = true; $('#next-row').hidden = false; $('#next-btn').focus({ preventScroll: true }); }

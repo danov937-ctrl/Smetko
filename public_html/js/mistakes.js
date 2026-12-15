@@ -68,18 +68,23 @@
   }
 
   /* Сбъркана задача: добавяме я или ѝ нулираме стъпката, ако вече я има. */
-  function add(t, grade, level) {
+  /* why: видът на грешката, ако личи от сбърканото число (забравено пренасяне и т.н.).
+     Броим ги отделно от задачите, за да може отчетът да каже какво се обърква. */
+  function add(t, grade, level, why) {
     if (!t || t.q == null || t.answer == null) return;
     var o = load(), id = idOf(grade, t), i = find(o.items, id);
+    if (why) { o.why = o.why || {}; o.why[why] = (o.why[why] || 0) + 1; }
     if (i >= 0) {
       var cur = o.items[i];
       cur.miss = (cur.miss || 1) + 1;
       cur.step = 0;
       cur.due = Date.now() + AGAIN * DAY;
+      if (why) cur.why = why;
       save(o);
       return;
     }
     var it = pack(t, grade, level);
+    if (why) it.why = why;
     if (JSON.stringify(it).length > MAX_ITEM) return;   // прекалено голяма (едри фигури)
     o.items.push(it);
     if (o.items.length > MAX) {
@@ -147,8 +152,16 @@
     return items.reduce(function (min, it) { return Math.min(min, it.due); }, Infinity);
   }
 
+  /* Най-честите видове грешки, подредени: [{ why, n }] */
+  function kinds() {
+    var o = load(), w = o.why || {}, out = [];
+    for (var k in w) if (w[k]) out.push({ why: k, n: w[k] });
+    out.sort(function (a, b) { return b.n - a.n; });
+    return out;
+  }
+
   S.Mistakes = {
-    add: add, all: all, due: due, dueCount: dueCount, count: count, take: take,
+    kinds: kinds, add: add, all: all, due: due, dueCount: dueCount, count: count, take: take,
     pass: pass, fail: fail, remove: remove, clear: clear, byTopic: byTopic, nextDue: nextDue,
     PER_SESSION: PER_SESSION, STEPS: STEPS
   };
