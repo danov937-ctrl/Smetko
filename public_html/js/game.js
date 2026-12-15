@@ -33,11 +33,49 @@
   function advKey(g, id) { id = id || bookId(g); return String(g || st.grade) + '-' + id + '.2'; }
   function shortLabel(t) { return t.length > 34 ? t.slice(0, 32).replace(/[\s,.:–-]+$/, '') + '…' : t; }
   /* Името на частта идва от урока в средата ѝ – „1–16“ не говори нищо на дете. */
-  function chapterName(levels, from, to) {
-    var mid = levels[Math.min(levels.length - 1, Math.floor((from + to) / 2))];
-    var t = (mid && mid[0] || '').replace(/^\d+\.\s*/, '').split(/[·,(]/)[0].trim();
-    t = t.replace(/\s*[–-]\s*(упражнение|трудни задачи|преговор).*$/i, '');
-    return t.length > 20 ? t.slice(0, 19).replace(/[\s,.:–-]+$/, '') + '…' : (t || (from + 1) + '–' + to);
+  /* Имената на разделите на картата.
+
+     По-рано името се вземаше от мисията по средата на раздела. Затова два съседни
+     раздела получаваха едно и също име („Събиране…“ два пъти), а раздел, в който се
+     учи изваждане, можеше да се казва „Събиране“ – зависеше кое е паднало по средата.
+
+     Сега за всеки раздел се избира най-представителната мисия: тази, чието начало
+     се среща най-често в раздела. Общите заглавия („Самопроверка“, „Входно ниво“)
+     не описват раздел и се избягват. Ако името вече е заето от по-ранен раздел, се
+     взема следващото по представителност – така съседните раздели се различават. */
+  var GENERIC_CH = /^(самопроверка|входно|изходно|междинно|годишен преговор|уча и играя|проект|знам и мога|тест|преговор|нова година|забавна)/i;
+
+  function normTitle(t) {
+    return String(t || '').replace(/^\d+\.\s*/, '').split(/[·,(]/)[0]
+      .replace(/\s*[–-]\s*(упражнение|трудни задачи|преговор).*$/i, '').trim();
+  }
+  function shorten(t, n) {
+    if (t.length <= n) return t;
+    var cut = t.slice(0, n), sp = cut.lastIndexOf(' ');
+    if (sp > n * 0.55) cut = cut.slice(0, sp);
+    return cut.replace(/[\s,.:–—-]+$/, '') + '…';
+  }
+  function chapterNames(all) {
+    var nch = Math.ceil(all.length / CH), used = {}, out = [];
+    for (var c = 0; c < nch; c++) {
+      var from = c * CH, to = Math.min(all.length, from + CH), titles = [];
+      for (var i = from; i < to; i++) { var t = normTitle(all[i][0]); if (t) titles.push(t); }
+      var score = function (t) {
+        var key = t.split(/\s+/).slice(0, 2).join(' ').toLowerCase(), n = 0;
+        titles.forEach(function (x) { if (x.toLowerCase().indexOf(key) === 0) n++; });
+        return GENERIC_CH.test(t) ? n - 100 : n;      // общите заглавия – последни
+      };
+      var cands = titles.slice().sort(function (a, b) { return score(b) - score(a) || b.length - a.length; });
+      /* Заето се смята по първите две думи: „Събиране на числа“ и „Събиране на числата“
+         се отрязват еднакво на екрана и не бива да стоят един до друг. */
+      var name = '', key2 = function (t) { return t.split(/\s+/).slice(0, 2).join(' ').toLowerCase(); };
+      for (var k = 0; k < cands.length && !name; k++) {
+        if (!used[key2(cands[k])]) { name = shorten(cands[k], 20); used[key2(cands[k])] = 1; }
+      }
+      if (!name) name = (from + 1) + '–' + to;        // всичко е заето: по номер на уроците
+      out.push(name);
+    }
+    return out;
   }
   var play = null;          // текуща игра
   var timers = [];
@@ -237,12 +275,12 @@
       '<b>' + pct + '%</b><small>★ ' + total + ' от ' + (N * 3) + '</small>';
     var chBox = $('#map-chapters');
     if (!chBox) { chBox = document.createElement('div'); chBox.id = 'map-chapters'; chBox.className = 'map-chapters'; map.parentNode.insertBefore(chBox, map); }
-    var chHtml = '';
+    var chHtml = '', chNames = chapterNames(all);
     for (var c = 0; c < nch; c++) {
       var cs = 0, cdone = 0, from = c * CH, to = Math.min(N, from + CH);
       for (var k = from; k < to; k++) { cs += stars[k] || 0; if (stars[k]) cdone++; }
       var locked = !G.isUnlocked(key, from);
-      var cname = chapterName(all, from, to);
+      var cname = chNames[c] || ((from + 1) + '–' + to);
       chHtml += '<button class="ch' + (c === chapter ? ' on' : '') + (cdone === to - from ? ' full' : '') + (locked ? ' lk' : '') + '" data-ch="' + c + '" aria-pressed="' + (c === chapter) + '" title="Уроци ' + (from + 1) + '–' + to + '">' +
         '<b>' + (locked ? '🔒' : c + 1) + '</b><small>' + cname + '</small>' + (cs ? '<i>★' + cs + '</i>' : '') + '</button>';
     }
@@ -731,6 +769,8 @@
     else if (g && MODE_NAMES[m] && q.get('start') !== '0') startPlay();
     else show('screen-setup');
   }
+  /* за проверките: имената на разделите се смятат и без да се отваря картата */
+  S.MapNames = chapterNames;
   document.addEventListener('DOMContentLoaded', init);
   // нов учебник от админ панела → обнови списъка, ако детето още избира
   document.addEventListener('smetko:books', function () { var sc = document.getElementById('screen-setup'); if (sc && sc.classList.contains('active')) renderSetup(); });
