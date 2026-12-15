@@ -674,6 +674,13 @@ const out = path.join(__dirname, 'sbornik');
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'index.html'), html);
 
+/* Данните на задачите – за проверката (tests/sbornik.py). Сборникът се печата на хартия,
+   затова грешен отговор в ключа не може да се поправи после. */
+fs.writeFileSync(path.join(out, 'tasks.json'), JSON.stringify({
+  trains: trains.map((t, i) => ({ no: i + 1, title: t.title, tasks: t.tasks })),
+  exams: exams.map((e, i) => ({ no: i + 1, tasks: e.tasks, ext: e.ext, w3: e.w3 }))
+}));
+
 /* безплатна извадка за сайта: корица, увод, един тренировъчен и един изпитен тест с отговорите им */
 const sampleCover = `<section class="page cover"><div class="cover-in">
   <span class="brand">Сметко</span>
