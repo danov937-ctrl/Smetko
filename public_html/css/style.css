@@ -837,6 +837,8 @@ body.game-page { background: linear-gradient(180deg, #3D98FF 0%, #A2D2FF 60%, #E
   .ws-keylist { font-size: 9.5pt; padding-left: 7mm; column-gap: 9mm; }
   .ws-keylist li { padding: 2.5pt 0; break-inside: avoid; overflow-wrap: anywhere; }
   .ws-fig svg { max-height: 24mm; }
+  .ws-dots .dots i { width: 4mm; height: 4mm; }
+  .ws-dots .dots .grp { max-width: 32mm; gap: 1mm; }
   .ws-list li .ws-fig svg.ruler, .ws-list li .ws-fig svg.scene { max-height: 19mm; }
   .ws-fig .dtbl { font-size: 9pt; }
   .ws-page { orphans: 3; widows: 3; }
@@ -2044,6 +2046,13 @@ input.sw:disabled { cursor: default; opacity: .75; }
 .ws-opts .opt-fig { width: auto; height: 46px; vertical-align: middle; }
 .ws-box { display: inline-block; width: 34px; height: 18px; border: 2px solid #111; border-radius: 3px; vertical-align: -3px; }
 .ws-fig { display: block; margin: 5px 0; }
+/* Точиците на работния лист: същите като в играта, но по-дребни и със сигурен
+   печат – иначе принтерът ги изпуска и задачата остава без картинка. */
+.ws-dots { display: block; margin: 4px 0 6px; }
+.ws-dots .dots { justify-content: flex-start; margin: 0; gap: 8px; }
+.ws-dots .dots i { width: 15px; height: 15px; box-shadow: none; border: 1.5px solid rgba(0,0,0,.35); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.ws-dots .dots .grp { gap: 4px; max-width: 108px; }
+.ws-dots .dots.big .grp { max-width: 150px; }
 /* домашно за седмица – пет дни на един лист */
 .ws-week { display: grid; gap: 10px; margin-top: 6px; }
 .wk-day { border: 2px solid #D8E3F5; border-radius: 12px; padding: 8px 14px 10px; break-inside: avoid; }

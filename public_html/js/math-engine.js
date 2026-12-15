@@ -1155,6 +1155,25 @@
     return '';
   }
 
+  /* Точиците: нагледната помощ за най-малките. Стои тук, а не в играта, защото
+     работните листове за печат ги рисуват със същия код. */
+  function dotsHTML(d) {
+    var a = '', b = '', i, j, g;
+    if (!d) return '';
+    if (d.op === '+') {
+      for (i = 0; i < d.a; i++) a += '<i></i>';
+      for (i = 0; i < d.b; i++) b += '<i></i>';
+      return '<div class="dots" aria-hidden="true"><span class="grp">' + a + '</span><span class="op">+</span><span class="grp b">' + b + '</span></div>';
+    }
+    if (d.op === 'x') {
+      for (i = 0; i < d.b; i++) { g = ''; for (j = 0; j < d.a; j++) g += '<i></i>'; a += '<span class="grp' + (i % 2 ? ' b' : '') + '">' + g + '</span>'; }
+      return '<div class="dots mul" aria-hidden="true">' + a + '</div>';
+    }
+    if (d.op === 'count') { for (i = 0; i < d.a; i++) a += '<i></i>'; return '<div class="dots big" aria-hidden="true"><span class="grp">' + a + '</span></div>'; }
+    for (i = 0; i < d.a; i++) a += '<i' + (i >= d.a - d.b ? ' class="x"' : '') + '></i>';
+    return '<div class="dots" aria-hidden="true"><span class="grp">' + a + '</span></div>';
+  }
+
   window.Smetko = window.Smetko || {};
-  window.Smetko.MathEngine = { SETS: SETS, setSkills: setSkills, generate: generate, generateSkill: generateSkill, generateFrom: generateFrom, runSkill: runSkill, check: check, GRADES: GRADES, ADVENTURE: ADVENTURE, topicName: topicName, fmt: fmt, roman: roman, NVO4: NVO4, wrongAnswers: wrongAnswers, diagnose: diagnose, WHY: WHY, TIP: TIP, _S: S };
+  window.Smetko.MathEngine = { SETS: SETS, setSkills: setSkills, generate: generate, generateSkill: generateSkill, generateFrom: generateFrom, runSkill: runSkill, check: check, GRADES: GRADES, ADVENTURE: ADVENTURE, topicName: topicName, fmt: fmt, roman: roman, NVO4: NVO4, wrongAnswers: wrongAnswers, diagnose: diagnose, dotsHTML: dotsHTML, WHY: WHY, TIP: TIP, _S: S };
 })();

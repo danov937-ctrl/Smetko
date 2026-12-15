@@ -74,6 +74,8 @@
     p.hidden = false;
     p.innerHTML = '<div class="ac-head"><b>' + n + ' декември</b><button type="button" class="ac-close" aria-label="Затвори">×</button></div>' +
       '<p class="ac-q">' + String(t.q).replace('{?}', '<span class="ac-blank">?</span>') + '</p>' +
+      /* Точиците са част от задачата: без тях „Колко са точиците?“ няма отговор. */
+      (t.dots && S.MathEngine.dotsHTML ? '<div class="ac-fig">' + S.MathEngine.dotsHTML(t.dots) + '</div>' : '') +
       (t.figure ? '<div class="ac-fig">' + t.figure + '</div>' : '') +
       (solved ? '<p class="ac-ok">Готово! Отговорът е <b>' + esc(String(t.full || t.answer)) + '</b></p>'
         : '<div class="ac-row"><input class="ac-in" inputmode="numeric" autocomplete="off" aria-label="Отговор" maxlength="9">' +
@@ -126,6 +128,7 @@
     for (var n = 1; n <= DAYS; n++) {
       var t = taskFor(n, g);
       li += '<li><b>' + n + '.</b> ' + String(t.q).replace('{?}', '<span class="ws-blank"></span>') +
+        (t.dots && S.MathEngine.dotsHTML ? '<span class="ws-dots">' + S.MathEngine.dotsHTML(t.dots) + '</span>' : '') +
         (t.figure ? '<span class="ws-fig">' + t.figure + '</span>' : '') + '</li>';
       key += '<li>' + esc(String(t.full || t.answer)) + '</li>';
     }

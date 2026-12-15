@@ -414,21 +414,7 @@
     $$('.key', box).forEach(function (k) { k.addEventListener('click', function () { A.unlock(); press(k.getAttribute('data-k')); }); });
   }
 
-  function dotsHTML(d) {
-    var a = '', b = '', i;
-    if (d.op === '+') {
-      for (i = 0; i < d.a; i++) a += '<i></i>';
-      for (i = 0; i < d.b; i++) b += '<i></i>';
-      return '<div class="dots" aria-hidden="true"><span class="grp">' + a + '</span><span class="op">+</span><span class="grp b">' + b + '</span></div>';
-    }
-    if (d.op === 'x') { // умножение: b групи по a точици
-      for (i = 0; i < d.b; i++) { var g = ''; for (var j = 0; j < d.a; j++) g += '<i></i>'; a += '<span class="grp' + (i % 2 ? ' b' : '') + '">' + g + '</span>'; }
-      return '<div class="dots mul" aria-hidden="true">' + a + '</div>';
-    }
-    if (d.op === 'count') { for (i = 0; i < d.a; i++) a += '<i></i>'; return '<div class="dots big" aria-hidden="true"><span class="grp">' + a + '</span></div>'; }
-    for (i = 0; i < d.a; i++) a += '<i' + (i >= d.a - d.b ? ' class="x"' : '') + '></i>';
-    return '<div class="dots" aria-hidden="true"><span class="grp">' + a + '</span></div>';
-  }
+  function dotsHTML(d) { return E.dotsHTML(d); }
 
   function renderInput() {
     var slot = $('#slot'); if (!slot) return;

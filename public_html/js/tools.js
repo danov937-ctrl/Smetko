@@ -68,7 +68,12 @@
     function toMC(k) {
       var a = +k.answer, set = {}, opts = [a];
       set[a] = 1;
-      var cand = [a + 1, a - 1, a + 10, a - 10, a + 2, a * 2, Math.round(a / 2), a + 100];
+      // грешните отговори са типичните детски грешки, не случайни числа (js/math-engine.js)
+      var model = E.wrongAnswers ? (E.wrongAnswers(k, 3) || []) : [];
+      for (var mi = 0; mi < model.length && opts.length < 4; mi++) {
+        if (!set[model[mi].v]) { set[model[mi].v] = 1; opts.push(model[mi].v); }
+      }
+      var cand = [a + 1, a - 1, a + 10, a - 10, a + 2, a + 100];
       for (var i = 0; i < cand.length && opts.length < 4; i++) {
         var c = cand[i];
         if (c >= 0 && Number.isInteger(c) && !set[c]) { set[c] = 1; opts.push(c); }
@@ -137,6 +142,16 @@
         if (x2.kind !== 'number' || x2.figure || x2.dots || seen[x2.q]) continue;
         seen[x2.q] = 1; out.push(x2);
       }
+      /* В 1. клас почти всяка задача идва с точици или с готови отговори, затова
+         горният подбор връщаше празен лист. Точиците се печатат (виж tasksHTML),
+         така че тук ги приемаме; изхвърля се само „Колко са точиците?“, която без
+         картинката няма отговор. */
+      for (var r2 = 0; out.length < n && r2 < n * 60; r2++) {
+        var x3 = E.generate(gr, t.value, +lv.value);
+        if (!x3 || seen[x3.q]) continue;
+        if (x3.dots && x3.dots.op === 'count' && !x3.dots.a) continue;
+        seen[x3.q] = 1; out.push(x3);
+      }
       out.sort(function (a, b) { return (a.word ? 1 : 0) - (b.word ? 1 : 0); });
       return out;
     }
@@ -172,7 +187,8 @@
         var opts = k.kind === 'choice' && k.choices
           ? '<span class="ws-opts">' + k.choices.map(function (c) { return '<span>' + (typeof c === 'object' ? (c.html || c.v) : c) + '</span>'; }).join('') + '</span>' : '';
         var tag = nvo && k.plan ? '<span class="ws-tag">' + esc(k.plan.area) + '</span>' : '';
-        return '<li class="' + (k.word || k.figure || nvo ? 'ws-word' : '') + '"' + (k.skill ? ' data-skill="' + esc(k.skill) + '"' : '') + '>' + tag + q +
+        return '<li class="' + (k.word || k.figure || k.dots || nvo ? 'ws-word' : '') + '"' + (k.skill ? ' data-skill="' + esc(k.skill) + '"' : '') + '>' + tag + q +
+          (k.dots && E.dotsHTML ? '<span class="ws-dots">' + E.dotsHTML(k.dots) + '</span>' : '') +
           (k.figure ? '<span class="ws-fig">' + k.figure + '</span>' : '') + opts +
           (k.kind !== 'choice' && String(k.q).indexOf('{?}') < 0 ? ' <span class="ws-blank"></span>' : '') + '</li>';
       }).join('') + '</ol>';
@@ -198,7 +214,8 @@
             var q = String(k.q).replace('{?}', k.kind === 'choice' ? '<span class="ws-box"></span>' : '<span class="ws-blank"></span>');
             var opts = k.kind === 'choice' && k.choices
               ? '<span class="ws-opts">' + k.choices.map(function (c) { return '<span>' + (typeof c === 'object' ? (c.html || c.v) : c) + '</span>'; }).join('') + '</span>' : '';
-            return '<li' + (k.skill ? ' data-skill="' + esc(k.skill) + '"' : '') + '>' + q +
+            var dh = k.dots && E.dotsHTML ? '<span class="ws-dots">' + E.dotsHTML(k.dots) + '</span>' : '';
+            return '<li' + (k.skill ? ' data-skill="' + esc(k.skill) + '"' : '') + '>' + q + dh +
               (k.figure ? '<span class="ws-fig">' + k.figure + '</span>' : '') + opts +
               (k.kind !== 'choice' && String(k.q).indexOf('{?}') < 0 ? ' <span class="ws-blank"></span>' : '') + '</li>';
           }).join('') + '</ol></section>';
