@@ -119,10 +119,41 @@
       '<path d="M44 80 A 24 24 0 0 0 ' + (20 + 24 * Math.cos(r)).toFixed(1) + ' ' + (80 - 24 * Math.sin(r)).toFixed(1) + '" fill="none" stroke="#FF7A1A" stroke-width="3"/>';
     return svg(110, 100, '<line x1="20" y1="80" x2="98" y2="80" stroke="' + INK + '" stroke-width="4" stroke-linecap="round"/><line x1="20" y1="80" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + INK + '" stroke-width="4" stroke-linecap="round"/>' + arc + '<circle cx="20" cy="80" r="4" fill="' + INK + '"/>', 'fig ang');
   }
+  /* Триъгълникът се строи от ъглите, а не от готови точки: видът остава същият,
+     но формата, големината и посоката се сменят при всяко пускане. Преди тук стояха
+     три твърдо зададени триъгълника и детето можеше да запомни картинката,
+     вместо да гледа ъглите. */
   function triAngleFig(kind) {
-    var pts = kind === 'правоъгълен' ? '30,110 30,30 160,110' : kind === 'тъпоъгълен' ? '20,110 70,70 190,110' : '40,110 105,25 170,110';
-    var mark = kind === 'правоъгълен' ? '<path d="M30 94 h16 v16" fill="none" stroke="#FF7A1A" stroke-width="3"/>' : '';
-    return svg(210, 130, '<polygon points="' + pts + '" fill="#E3F6E0" stroke="#2E9440" stroke-width="4" stroke-linejoin="round"/>' + mark);
+    var W = 210, H = 130, pad = 16, rad = Math.PI / 180;
+    var A, B;                                    // ъглите в двата края на основата
+    if (kind === 'правоъгълен') { A = 90; B = rnd(28, 58); }
+    else if (kind === 'тъпоъгълен') { A = rnd(104, 132); B = rnd(20, Math.min(42, 158 - A)); }  // третият остава поне 20°, инак излиза игла
+    else { A = rnd(50, 78); B = rnd(50, 78); }   // третият става между 24° и 80° – всички остри
+    var L = 100, t = L * Math.sin(B * rad) / Math.sin((A + B) * rad);
+    var p = [[0, 0], [L, 0], [t * Math.cos(A * rad), -t * Math.sin(A * rad)]];
+    if (Math.random() < .5) p = p.map(function (q) { return [-q[0], q[1]]; });        // огледално
+    if (Math.random() < .35) p = p.map(function (q) { return [q[0], -q[1]]; });       // върхът надолу
+
+    var xs = p.map(function (q) { return q[0]; }), ys = p.map(function (q) { return q[1]; });
+    var x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys);
+    var w = Math.max.apply(null, xs) - x0, h = Math.max.apply(null, ys) - y0;
+    var s = Math.min((W - 2 * pad) / (w || 1), (H - 2 * pad) / (h || 1));
+    var ox = (W - w * s) / 2 - x0 * s, oy = (H - h * s) / 2 - y0 * s;
+    var P = p.map(function (q) { return [q[0] * s + ox, q[1] * s + oy]; });
+
+    var mark = '';
+    if (kind === 'правоъгълен') {       // квадратчето стои в правия ъгъл, по двете му рамена
+      var c = P[0], m = 15;
+      var u = [(P[1][0] - c[0]), (P[1][1] - c[1])], v = [(P[2][0] - c[0]), (P[2][1] - c[1])];
+      var lu = Math.hypot(u[0], u[1]) || 1, lv = Math.hypot(v[0], v[1]) || 1;
+      u = [u[0] / lu * m, u[1] / lu * m]; v = [v[0] / lv * m, v[1] / lv * m];
+      mark = '<path d="M' + (c[0] + u[0]).toFixed(1) + ' ' + (c[1] + u[1]).toFixed(1)
+           + ' L' + (c[0] + u[0] + v[0]).toFixed(1) + ' ' + (c[1] + u[1] + v[1]).toFixed(1)
+           + ' L' + (c[0] + v[0]).toFixed(1) + ' ' + (c[1] + v[1]).toFixed(1)
+           + '" fill="none" stroke="#FF7A1A" stroke-width="3"/>';
+    }
+    var pts = P.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ');
+    return svg(W, H, '<polygon points="' + pts + '" fill="#E3F6E0" stroke="#2E9440" stroke-width="4" stroke-linejoin="round"/>' + mark);
   }
   function solidFig(kind) {
     var s = '', st = ' fill="#DCEBFF" stroke="' + INK + '" stroke-width="3" stroke-linejoin="round"';

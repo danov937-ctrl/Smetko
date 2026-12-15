@@ -131,6 +131,36 @@ with sync_playwright() as p:
     ok(r['cAns'] == 0, 'отговорът съвпада с обяснението: %s' % (r['badAns'] or 'всички %d са наред' % r['nAns']))
     ok(r['nDate'] > 10, 'проверени задачи с дати (%d)' % r['nDate'])
     ok(r['cDate'] == 0, 'при смяна на месеца се пише новият месец: %s' % (r['badDate'] or 'всички %d са наред' % r['nDate']))
+
+    # --- чертежите на триъгълниците: видът им трябва да личи от самите ъгли
+    tri = pg.evaluate("""() => {
+      const E = window.Smetko.MathEngine;
+      const figs = new Set(); let n = 0, bad = [], minA = 999;
+      for (let i = 0; i < 500; i++) {
+        const t = E.generateSkill(3, 'triAngles', 2);
+        if (!t || !t.figure) continue;
+        n++; figs.add(String(t.figure));
+        const m = String(t.figure).match(/points="([^"]+)"/);
+        if (!m) { bad.push('няма точки'); continue; }
+        const P = m[1].trim().split(/\\s+/).map(s => s.split(',').map(Number));
+        if (P.length !== 3) { bad.push('не е триъгълник'); continue; }
+        const ang = [0,1,2].map(j => { const a = P[j], b = P[(j+1)%3], c = P[(j+2)%3];
+          const u = [b[0]-a[0], b[1]-a[1]], v = [c[0]-a[0], c[1]-a[1]];
+          return Math.acos(Math.max(-1, Math.min(1, (u[0]*v[0]+u[1]*v[1]) / (Math.hypot(u[0],u[1])*Math.hypot(v[0],v[1]))))) * 180 / Math.PI; });
+        const mx = Math.max.apply(null, ang), k = String(t.answer);
+        const good = k === 'правоъгълен' ? Math.abs(mx - 90) < 1.5 : k === 'тъпоъгълен' ? mx > 95 : mx < 85;
+        if (!good) bad.push(k + ', а най-големият ъгъл е ' + mx.toFixed(0) + '°');
+        if (Math.abs(ang[0]+ang[1]+ang[2] - 180) > 1) bad.push('сборът не е 180°');
+        minA = Math.min(minA, Math.min.apply(null, ang));
+        for (const q of P) if (q[0] < -1 || q[0] > 211 || q[1] < -1 || q[1] > 131) bad.push('излиза от кутията');
+      }
+      return { n, figs: figs.size, bad: bad.slice(0,3), nbad: bad.length, minA };
+    }""")
+    ok(tri['n'] > 300, 'нарисувани триъгълници (%d)' % tri['n'])
+    ok(tri['figs'] > 200, 'триъгълникът се чертае различно всеки път (%d различни)' % tri['figs'])
+    ok(tri['nbad'] == 0, 'видът на триъгълника личи от ъглите му: %s' % (tri['bad'] or 'всички %d са наред' % tri['n']))
+    ok(tri['minA'] >= 18, 'няма триъгълници-игли (най-малък ъгъл %.0f°)' % tri['minA'])
+
     ok(not errs, 'без грешки в конзолата: %s' % (errs[:1] or 'няма'))
     br.close()
 
