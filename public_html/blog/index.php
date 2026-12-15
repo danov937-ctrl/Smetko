@@ -41,6 +41,64 @@ function share_box(string $url, string $title): string {
         . '</div><a class="bp-all" href="blog/">← Всички статии</a></div>';
 }
 
+/* Кои статии да предложим в края.
+
+   По-рано тук стояха последните три от същата рубрика, а рубриките са широки –
+   „Съвети за родители“ са над двайсет статии и „последните“ рядко са свързаните.
+   Сега се мерят общите думи, като думите, които се срещат навсякъде („дете“,
+   „математика“, „клас“), тежат малко, а редките – много. Заглавието тежи тройно. */
+function words(string $s): array {
+    $s = mb_strtolower(strip_tags($s), 'UTF-8');
+    $s = preg_replace('~[^\p{L}\p{N}]+~u', ' ', $s);
+    $out = [];
+    foreach (preg_split('~\s+~u', trim((string)$s)) as $w) {
+        if (mb_strlen($w, 'UTF-8') < 4) continue;
+        $out[] = mb_substr($w, 0, 6, 'UTF-8');   // отрязваме окончанието: „задачи“ и „задачата“ са едно
+    }
+    return $out;
+}
+function related(array $post, array $all, int $n = 3): array {
+    $N = max(1, count($all));
+    $toks = [];   // по статия: дума => тежест
+    $df = [];
+    foreach ($all as $p) {
+        $t = [];
+        foreach (words((string)$p['title']) as $w) $t[$w] = ($t[$w] ?? 0) + 3;
+        foreach (words((string)$p['excerpt']) as $w) $t[$w] = ($t[$w] ?? 0) + 1;
+        $toks[$p['slug']] = $t;
+        foreach (array_keys($t) as $w) $df[$w] = ($df[$w] ?? 0) + 1;
+    }
+    /* Нормализираме всяка статия по дължината ѝ, инак дългите общи заглавия
+       („Какво трябва да знае детето в края на 1., 2., 3. и 4. клас“) излизат навсякъде. */
+    $vec = [];
+    foreach ($toks as $slug => $t) {
+        $v = [];
+        $len = 0.0;
+        foreach ($t as $w => $wt) {
+            $x = $wt * log($N / max(1, $df[$w]));
+            $v[$w] = $x;
+            $len += $x * $x;
+        }
+        $len = sqrt($len) ?: 1.0;
+        foreach ($v as $w => $x) $v[$w] = $x / $len;
+        $vec[$slug] = $v;
+    }
+    $mine = $vec[$post['slug']] ?? [];
+    $scored = [];
+    foreach ($all as $p) {
+        if ($p['slug'] === $post['slug']) continue;
+        $s = 0.0;
+        foreach ($vec[$p['slug']] as $w => $x) {
+            if (isset($mine[$w])) $s += $x * $mine[$w];
+        }
+        if ($p['category'] === $post['category']) $s += 0.03;
+        $scored[] = ['p' => $p, 's' => $s];
+    }
+    usort($scored, fn($a, $b) => $b['s'] <=> $a['s']
+        ?: strcmp((string)$b['p']['published_at'], (string)$a['p']['published_at']));
+    return array_map(fn($x) => $x['p'], array_slice($scored, 0, $n));
+}
+
 function hero(string $h1, string $lead, string $crumb): string {
     return '<section class="page-hero"><span class="cloud c1"></span><span class="cloud c2"></span><div class="wrap"><div><div class="breadcrumbs"><a href="/">Начало</a> › ' . $crumb . '</div><h1>' . $h1 . '</h1><p class="lead">' . $lead . '</p></div><div class="owl" data-owl="think"></div></div></section>';
 }
@@ -55,8 +113,9 @@ if ($slug !== '') {
     $p = $st->fetch();
     if (!$p) render('Статията не е намерена – Сметко', 'Тази статия не съществува.', SITE_URL . '/blog/', hero('Няма такава статия', 'Може би е преместена. Вижте другите статии в блога.', '<a href="blog/">Блог</a>') . '<section class="section"><div class="wrap" style="text-align:center"><a class="btn" href="blog/">← Към блога</a></div></section>', '<meta name="robots" content="noindex">', 404);
     $pdo->prepare('UPDATE posts SET views = views + 1 WHERE id = ?')->execute([(int)$p['id']]);
-    $more = $pdo->prepare('SELECT * FROM posts WHERE published = 1 AND published_at <= ? AND id <> ? ORDER BY (category = ?) DESC, published_at DESC LIMIT 3'); $more->execute([today(), (int)$p['id'], $p['category']]);
-    $rel = implode('', array_map('card', $more->fetchAll()));
+    $more = $pdo->prepare('SELECT * FROM posts WHERE published = 1 AND published_at <= ?');
+    $more->execute([today()]);
+    $rel = implode('', array_map('card', related($p, $more->fetchAll(), 3)));
     $url = SITE_URL . '/blog/' . $p['slug'];
     $shareImg = is_file(__DIR__ . '/../assets/blog/' . $p['slug'] . '.jpg')
         ? SITE_URL . '/assets/blog/' . $p['slug'] . '.jpg'
@@ -92,7 +151,7 @@ if ($slug !== '') {
         '<p class="bp-author">✍️ Написано от екипа на <a href="za-nas.html">Сметко</a> – математика като игра за 1.–4. клас.</p>' .
         '<div class="bp-cta"><div data-owl="cheer" class="bp-owl"></div><div><b>Опитайте Сметко безплатно</b><p>Мисии по учебника на детето, бързо смятане и класации – без реклами.</p><a class="btn btn-green" href="game.html">🎮 Играй сега</a></div></div>' .
         share_box($url, (string)$p['title']) . '</div></article>' .
-        ($rel ? '<section class="section soft"><div class="wrap"><div class="section-head"><h2 class="lined">Още статии</h2></div><div class="blog-grid">' . $rel . '</div></div></section>' : '');
+        ($rel ? '<section class="section soft"><div class="wrap"><div class="section-head"><h2 class="lined">Още по темата</h2><p>Статиите, които най-много си приличат с тази.</p></div><div class="blog-grid">' . $rel . '</div></div></section>' : '');
     render($p['title'] . ' – Блог на Сметко', (string)$p['excerpt'], $url, $body,
         '<meta property="og:image:alt" content="' . e($p['title']) . ' – блогът на Сметко">'
         . '<meta property="article:published_time" content="' . e($p['published_at']) . '">'
